@@ -121,6 +121,6 @@ Python 3.9+，命令式运行，无需图形界面。`scripts/setup_environment.
 
 ## 附：知识库与验证材料
 
-- [期刊图式参考](references/journal-figure-patterns.md)：基于 CSSCI 法学刊物样图库（200+ 图件记录、29 刊覆盖）提炼的图式选择与真实用例。
+- [期刊图式参考](references/journal-figure-patterns.md)：基于 CSSCI 法学刊物样图库（42 家期刊、133 条图式记录）提炼的图式选择与真实用例。
 - [样式采集指南](references/intake-style-guide.md) / [输入就绪度标准](references/input-readiness.md)：输入端接口。
 - 样图库与全部实测图件见测试包 `legal-paper-figure-testpack/`。

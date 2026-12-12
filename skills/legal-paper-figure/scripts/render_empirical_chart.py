@@ -33,10 +33,10 @@ STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
 MARKERS = ("o", "s", "^", "D", "v")
 # 中文风格预设（数字与西文始终锁定 Times New Roman 回退链）
 CJK_STYLE_PRESETS = {
-    "auto": ("FangSong", "STFangsong", "Songti SC", "SimSun", "Noto Serif CJK SC"),
-    "songti": ("Songti SC", "SimSun", "NSimSun", "STSong", "Noto Serif CJK SC"),
-    "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312", "Noto Serif CJK SC"),
-    "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN", "Noto Serif CJK SC"),
+    "auto": ("FangSong", "STFangsong", "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Sans CJK SC"),
+    "songti": ("Songti SC", "SimSun", "NSimSun", "STSong", "Noto Serif CJK SC", "Noto Sans CJK SC"),
+    "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312", "Noto Serif CJK SC", "Noto Sans CJK SC"),
+    "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN", "Noto Serif CJK SC", "Noto Sans CJK SC"),
 }
 CJK_FONTS = CJK_STYLE_PRESETS["auto"]
 INK = "#1f1f1f"
