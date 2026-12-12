@@ -78,9 +78,19 @@ python skills/legal-paper-figure/scripts/render_batch.py 配图清单.csv --styl
 
 结构 JSON 中给分区加 `"boundary": true`，可把域外主体渲染成虚线框，与域内实线框形成双编码。
 
-### 参数工作台
+### 一键工作台（推荐入口）
 
-不会命令行时，运行：
+```bash
+python scripts/workbench_serve.py --root .   # 仅监听 127.0.0.1，数据不出机器
+```
+
+浏览器打开后只需三步：填数据文件 → 选图型（或留空自动推荐）→ 填图题，点「生成」即出预览图与核对结论。其余参数（列名、占比/横向、字体、色阶、版芯宽、字号、DPI、图号、来源三要素）收在折叠的"高级设置"里，且全部有默认值。
+
+**渲染仍由本地 Python 完成**：页面不含任何绘图代码（可用 `grep -E "getContext|drawImage|appendChild|<canvas"` 验证命中为 0），服务端只是把请求转发给本技能的渲染脚本，并回贴产物与核对结论。
+
+### 参数页（离线备用）
+
+无法起服务时，运行：
 
 ```bash
 python scripts/build_workbench.py --out workbench.html --data 你的表.csv --preview out/图1/chart.png
