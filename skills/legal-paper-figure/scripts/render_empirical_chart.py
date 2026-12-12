@@ -34,6 +34,7 @@ CJK_STYLE_PRESETS = {
 }
 CJK_FONTS = CJK_STYLE_PRESETS["auto"]
 INK = "#1f1f1f"
+FLAGS = {"show_totals": False}
 
 
 def number(value, count):
@@ -185,39 +186,75 @@ def print_size_report(fig, target_mm=150.0):
 def text_audit(fig, destination, stem, svg_text_mode="none"):
     """导出图内全部文字清单，供逐条校对防错字。
 
-    默认从已渲染的 SVG 读取真实可见文字（含重复出现与位置），
-    因此清单与图面严格一致；字形轮廓模式下退回图形对象并标注来源。
+    取实际渲染且落在版面内的文字对象：
+    - 合并自动换行（"平台是否说明限流\n理由" → 原始标签），保证与数据一致；
+    - 保留重复出现的每一项及其位置，便于逐格定位（如热力图）；
+    - 过滤未显示的刻度候选，避免清单里出现图面上看不到的数字。
     """
     from matplotlib.text import Text
 
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    svg_path = destination / (stem + ".svg")
+    fragments = []
+    if svg_text_mode == "none" and svg_path.exists():
+        for match in re.finditer(r"<text[^>]*>(.*?)</text>", svg_path.read_text(encoding="utf-8"), re.S):
+            piece = re.sub(r"<[^>]+>", "", match.group(1)).replace("&amp;", "&").strip()
+            if piece:
+                fragments.append(piece)
+    pool = list(fragments)
+
+    def consume(lines):
+        """在图面片段中逐行匹配该文字对象，命中即消费，避免重复与漏项。"""
+        positions, found = [], True
+        for line in lines:
+            if line in pool:
+                index = pool.index(line)
+                pool.pop(index)
+                found = True
+            else:
+                found = False
+                break
+        return found
+
     items = []
-    if svg_text_mode == "none":
-        svg_path = destination / (stem + ".svg")
-        if svg_path.exists():
-            payload = svg_path.read_text(encoding="utf-8")
-            for match in re.finditer(r"<text[^>]*?(?:transform=\"[^\"]*\")?[^>]*>(.*?)</text>",
-                                     payload, re.S):
-                raw = re.sub(r"<[^>]+>", "", match.group(1))
-                raw = raw.replace("&#38;", "&").replace("&amp;", "&").strip()
-                if raw:
-                    items.append({"text": raw, "source": "svg"})
-    if not items:
-        for node in fig.findobj(Text):
-            raw = node.get_text().strip()
-            if raw:
-                items.append({"text": raw, "source": "figure_object"})
-    seen, ordered = {}, []
+    for node in fig.findobj(Text):
+        raw = node.get_text()
+        if not raw or not raw.strip() or not node.get_visible():
+            continue
+        try:
+            extent = node.get_window_extent(renderer)
+        except Exception:
+            continue
+        if extent.width <= 0 or extent.height <= 0:
+            continue
+        lines = [chunk.strip() for chunk in raw.split("\n") if chunk.strip()]
+        if not lines:
+            continue
+        if pool:
+            if not consume(lines):
+                continue  # 图面上没有这些片段（未画出的候选刻度、被裁剪文字）
+        joined = "".join(lines)
+        items.append({"text": joined,
+                      "x": round(float(extent.x0) / max(1, fig.bbox.width), 3),
+                      "y": round(float(extent.y0) / max(1, fig.bbox.height), 3)})
+    tally, ordered = {}, []
     for it in items:
-        if it["text"] not in seen:
-            seen[it["text"]] = {"text": it["text"], "count": 0}
-            ordered.append(seen[it["text"]])
-        seen[it["text"]]["count"] += 1
+        if it["text"] not in tally:
+            tally[it["text"]] = {"text": it["text"], "occurrences": 0, "positions": []}
+            ordered.append(tally[it["text"]])
+        tally[it["text"]]["occurrences"] += 1
+        tally[it["text"]]["positions"].append([it["x"], it["y"]])
+    leftovers = pool
     (destination / "text_audit.json").write_text(
         json.dumps({"all_text": [i["text"] for i in items],
-                    "labels": [{"text": i["text"], "occurrences": i["count"]} for i in ordered],
+                    "labels": ordered,
+                    "svg_fragments": fragments,
+                    "fragments_not_matched": leftovers,
                     "count": len(items), "distinct": len(ordered),
-                    "source": "rendered_svg" if items and items[0]["source"] == "svg" else "figure_objects",
-                    "note": "同一文字按出现次数逐条列出，请核对图面全部可见文字"},
+                    "source": "rendered_svg_matched",
+                    "note": "all_text 为按图面片段回溯合并的原始文字（含重复与位置）；"
+                            "svg_fragments 为 SVG 逐行片段，供与图面逐字比对"},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return [i["text"] for i in items]
 
@@ -412,8 +449,11 @@ def draw_flow(ax, starts, ends, data, colors, n, source_label, target_label, uni
         previous = 0
         for name, (bottom, size) in slots.items():
             ax.add_patch(Rectangle((node_x, bottom), 0.02, size, facecolor=INK))
+            total = sum(v for (s, e), v in data.items() if s == name or e == name)
             center = max(previous + 0.078, bottom + size / 2)
             tag = "\n".join(name[index:index + 9] for index in range(0, len(name), 9))
+            if FLAGS.get("show_totals") and total:
+                tag += f"\n合计 {int(round(total))}"
             anchor = node_x if align == "right" else node_x + 0.02
             ax.annotate(tag, xy=(anchor, bottom + size / 2), xytext=(text_x, center),
                         ha=align, va="center", fontsize=9,
@@ -458,6 +498,15 @@ def draw_heatmap(ax, args, summary, x_labels, groups, unit):
     ax.tick_params(length=0)
     ax.spines[["left", "bottom"]].set_visible(False)
     ax.set_title(f"单位 {unit}　颜色越深表示频数越高", loc="left", fontsize=9, pad=12)
+    if args.legend_steps:
+        from matplotlib.patches import Patch
+
+        step = darkest / (len(gray_steps) - 1) if len(gray_steps) > 1 else darkest
+        handles = [Patch(facecolor=color, edgecolor="white",
+                         label=f"{round(i * step)}–{round((i + 1) * step)}")
+                   for i, color in enumerate(gray_steps)]
+        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0),
+                  frameon=False, fontsize=8, title=f"{unit}", title_fontsize=8)
 
 
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
@@ -478,7 +527,10 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
         for name in x_labels:
             cell = cells.get(name)
             parts.append(float(cell["count"]) if cell else 0.0)
-            share.append(f"{name} {cell['overall_pct']}%" if cell else name)
+            if cell:
+                share.append(f"{name} {cell['count']}{unit} {cell['overall_pct']}%")
+            else:
+                share.append(name)
         wedges, _ = ax.pie(parts, startangle=90, counterclock=False,
                            colors=[colors[i % len(colors)] for i in range(len(parts))],
                            wedgeprops={"edgecolor": INK, "linewidth": 0.7})
@@ -497,6 +549,11 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                              flierprops={"markersize": 3, "markerfacecolor": "white"})
             for box in artists["boxes"]:
                 box.set(facecolor="#e6e6e6", edgecolor=INK, hatch="///")
+            if args.show_median:
+                for position, item in zip(xx, data):
+                    ax.annotate(exact(Decimal(str(item["med"]))), xy=(position, item["med"]),
+                                xytext=(0, 3), textcoords="offset points", ha="center",
+                                va="bottom", fontsize=8, color=INK)
         else:
             floor = [0.0] * len(xx)
             for i, group in enumerate(groups):
@@ -516,6 +573,16 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                            hatch=HATCHES[i % len(HATCHES)],
                            edgecolor=INK, linewidth=0.55, label=group)
             ax.set_ylim(bottom=0, top=100 if args.percent else None)
+            if args.show_values and chart in {"stacked_bar", "grouped_bar"}:
+                for container in ax.containers:
+                    for rect in container:
+                        value = rect.get_height()
+                        if value <= (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.05:
+                            continue  # 窄区块省略标签，避免叠字
+                        ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                                    xy=(rect.get_x() + rect.get_width() / 2, value),
+                                    xytext=(0, 1.5), textcoords="offset points",
+                                    ha="center", va="bottom", fontsize=8, color=INK)
             if args.group_col:
                 ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                           ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
@@ -573,6 +640,8 @@ def caption(args, title, unit, summary):
         ties = sum(compare_value(item) == compare_value(cell) for item in candidates)
         if chart == "sankey_flow":
             focus = f"从“{cell['x']}”流向“{cell['group']}”"
+        elif not args.group_col or cell["group"] == "样本":
+            focus = (f"{cell['x']}年" if args.x_col in {"年份", "年度"} else f"“{cell['x']}”")
         else:
             axis_label = f"{cell['x']}年" if args.x_col in {"年份", "年度"} else f"“{cell['x']}”"
             focus = f"{axis_label}的“{cell['group']}”"
@@ -619,6 +688,14 @@ def main():
     parser.add_argument("--grayscale-print", dest="theme", action="store_const", const="grayscale_print")
     parser.add_argument("--width", choices=("wide", "single"), default="wide")
     parser.add_argument("--figure-number", type=int)
+    parser.add_argument("--show-values", dest="show_values", action="store_true",
+                        help="柱顶标注件数或占比（堆叠/分组柱），窄区块自动省略")
+    parser.add_argument("--show-median", dest="show_median", action="store_true",
+                        help="箱线图标注各组中位数数值")
+    parser.add_argument("--legend-steps", dest="legend_steps", action="store_true",
+                        help="热力图增加分档图例，说明每档灰度对应的频数区间")
+    parser.add_argument("--show-totals", dest="show_totals", action="store_true",
+                        help="桑基图在节点旁标注合计件数")
     parser.add_argument("--in-figure-title", action="store_true")
     parser.add_argument("--source")
     parser.add_argument("--focus", help="图注关注类别（系列名），不填则描述最高组合")
@@ -674,6 +751,7 @@ def main():
         return 2
 
     def action(checked):
+        FLAGS["show_totals"] = bool(args.show_totals)
         _, headers, rows = read_data(args.input)
         checked([dict.fromkeys(headers or ()), rows, args.title, args.unit,
                  args.source, args.period, args.scope, args.x_col, args.y_col, args.group_col])

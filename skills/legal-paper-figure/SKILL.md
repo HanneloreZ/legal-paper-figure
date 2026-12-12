@@ -44,6 +44,7 @@ metadata:
 | 图内文字整体放大 | `--font-scale`（0.5–3，只放大文字；溢出版面时脚本自动逐级回收并在摘要记录 `font_scale_applied`） |
 | 印刷后字号够不够 | `--print-width-mm`（默认 150mm）：**先把画布缩到目标版宽再排版**，图内字号即印刷字号。框架图会在该版宽下自动收缩到不溢出，并上报 `min_font_pt_at_target` 与 `meets_9pt_at_target`；低于 9pt 时给出"缩短标签／减少节点／拆图"的具体建议 |
 | 图注关注点 | `--focus 类别名`、`--focus-x 2024`，不填时描述最高组合 |
+| 读数标注 | `--show-values` 柱顶件数或占比（窄区块自动省略）、`--show-median` 箱线中位数、`--legend-steps` 热力分档图例、`--show-totals` 桑基节点合计；饼图图例默认同时给件数与占比 |
 | 多图统一风格 | `--style-file style.json`（含以上各项） |
 | 单元素微调 | 直接在 Word/Illustrator 打开 SVG（`--svg-text-mode none` 为真 `<text>` 元素，`path` 为字形轮廓归档版） |
 | 数值/口径变更 | 改数据或参数后复渲染，禁止手改图内数字 |
@@ -53,6 +54,8 @@ metadata:
 默认输出：300 DPI PNG 终稿（白底）、可编辑分层 SVG（真文字，`--svg-text-mode path` 可切换为字形轮廓归档版）、`caption.md`（图题+来源注+正文描述）、`stats_summary.json` / `framework_summary.json`（数值、字体绑定与印刷有效字号审计）、`text_audit.json`（图内文字逐条清单，含重复出现的次数）。
 
 门槛口径：趋势图脚本硬门槛为 2 个年度点（`--count-rows`/缺值仍受组合完整性约束），参考文件建议 ≥3 年才能称"趋势"，2 年只宜称"变化"并在正文措辞中体现。饼图类别 ≤6，且只接受单维构成：传入分组列时按轴标签合并求和（不再相互覆盖）。图例默认置于图外，位置由脚本按版面决定，不支持自定义锚点。图号默认留待排版，`--figure-number` 可写入。框架图可 `--svg-only`。终稿位图仅 PNG；实际字体绑定与文字复核状态写入摘要。
+
+清单与字号口径：`text_audit.json` 的 `all_text` 是按图面片段回溯合并后的原始文字（含出现次数与相对位置），`svg_fragments` 为 SVG 逐行片段，未画出的候选刻度不再混入；`print_size.min_font_pt_at_target` 为按 `--print-width-mm` 换算的印刷有效字号。框架图在 150mm 版芯下受节点框宽限制，实测约 6.6–8.0pt，低于 9pt 时脚本写入 `print_size.note` 提示缩短标签、减少节点或拆图——不要直接以小字号成品贴入论文。
 
 ## 6. 异常分支
 

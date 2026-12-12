@@ -94,7 +94,7 @@ def parse(raw):
 
 
 def wrap_node(text):
-    chars = max(5, round(11 / max(0.6, G)))
+    chars = max(3, WRAP_CHARS)
     return "\n".join(text[index:index + chars] for index in range(0, len(text), chars))
 
 
@@ -105,23 +105,42 @@ def U(value):
 
 
 G = 1.0
+WRAP_CHARS = 11  # 由 main() 按目标版宽与节点框宽重算（见 set_wrap_metrics）
+
+
+def set_wrap_metrics(mode, phase_count, print_width_mm, font_scale):
+    """按最终版宽计算节点每行字数。
+
+    固定 11 字换行是为约 216mm 宽的设计稿定的；缩到 150mm 版芯后
+    框的毫米宽度变小，同样的字数会撑破边框，脚本只能把字号压到 5pt 左右。
+    这里改为按框宽反推每行字数，让 9pt 以上重新变得可容纳。
+    """
+    global G, WRAP_CHARS
+    G = 1.0
+    span = (2.04 + 2.56 * phase_count + 0.33) if mode == "swimlane" else 10.0
+    box_mm = (1.70 / span) * print_width_mm  # 与边界校验使用同一内框宽度
+    glyph_mm = 9.5 * font_scale * 0.3528  # 中文字宽约等于字号
+    WRAP_CHARS = max(3, int(box_mm / glyph_mm))
 
 
 def draw(plt, mode, sections, nodes, edges):
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
-    height = U(1.55) * len(sections) + U(0.18)
+    # 每个分区只有一个节点时压缩行高，避免治理图大片留白
+    per_section = Counter(sec for sec, _ in nodes.values())
+    step = 1.55 if max(per_section.values(), default=1) > 1 else 1.12
+    height = U(step) * len(sections) + U(0.18)
     fig, ax = plt.subplots(figsize=(8.5, height))
     fig.subplots_adjust(left=0.012, right=0.99, top=0.985, bottom=0.025)
     if mode == "governance":
-        fig.set_size_inches(max(8.5, 2.9 * len(sections)), max(4.1, U(1.55) * 3))
+        fig.set_size_inches(max(8.5, 2.9 * len(sections)), max(4.1, U(step) * 3))
     ax.set(xlim=(0, 10), ylim=(height, 0))
     ax.axis("off")
     positions = {}
     texts = []
     for row, (section, title) in enumerate(sections.items()):
-        top = row * U(1.55) + U(0.25)
+        top = row * U(step) + U(0.25)
         ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96), facecolor="#f4f3ef",
                                edgecolor="#d5d3cc", linewidth=0.65))
         ax.text(U(0.35), top + U(0.48), wrap_node(title), ha="left", va="center", fontsize=9)
@@ -275,6 +294,7 @@ def main():
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
         plt = plotting(args.svg_text_mode)
+        set_wrap_metrics(mode, len(phases) if phases else 3, args.print_width_mm, args.font_scale)
         if mode == "swimlane":
             fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
         else:
@@ -327,24 +347,26 @@ def main():
                 (destination / "caption.md").write_text(
                     f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
                 size_report = print_size_report(fig, args.print_width_mm)
-            if not size_report["meets_9pt_at_target"]:
-                size_report["note"] = (
-                    f"当前 {args.print_width_mm:g}mm 版宽下有效字号仅 "
-                    f"{size_report['min_font_pt_at_target']}pt，低于 9pt 阅读下限。"
-                    "建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。")
-            manifest = {"chart_type": "framework_" + mode, "fonts": details,
-                        "cjk_style": args.cjk_style, "font_scale": args.font_scale,
-                        "font_scale_applied": fitted,
-                        "print_size": size_report,
-                        "svg_text_mode": args.svg_text_mode,
-                            "nodes": len(nodes), "edges": len(edges), "description": description,
-                            "relations": [{"from": start, "to": end, **({"label": relation} if relation else {})}
-                                          for start, end, relation in edges],
-                            "text_status": "待补依据" if source == "【待补依据】" else "待人工复核"}
+                if not size_report["meets_9pt_at_target"]:
+                    size_report["note"] = (
+                        f"当前 {args.print_width_mm:g}mm 版宽下有效字号仅 "
+                        f"{size_report['min_font_pt_at_target']}pt，低于 9pt 阅读下限。"
+                        "建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。")
+                manifest = {
+                    "chart_type": "framework_" + mode, "fonts": details,
+                    "cjk_style": args.cjk_style, "font_scale": args.font_scale,
+                    "font_scale_applied": fitted, "print_size": size_report,
+                    "svg_text_mode": args.svg_text_mode,
+                    "nodes": len(nodes), "edges": len(edges), "description": description,
+                    "relations": [{"from": start, "to": end,
+                                   **({"label": relation} if relation else {})}
+                                  for start, end, relation in edges],
+                    "text_status": "待补依据" if source == "【待补依据】" else "待人工复核"}
                 if phases:
                     manifest["phases"] = list(phases.values())
-                    manifest["placements"] = {node: {"role": sections[details[0]], "phase": phases[placement[node]]}
-                                              for node, details in nodes.items()}
+                    manifest["placements"] = {
+                        node: {"role": sections[sec], "phase": phases[placement[node]]}
+                        for node, (sec, _text) in nodes.items()}
                 (destination / "framework_summary.json").write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 files = sorted(item.name for item in destination.iterdir())
