@@ -1012,11 +1012,6 @@ def main():
                  args.source, args.period, args.scope, args.x_col, args.y_col, args.group_col])
         if not args.unit:
             args.unit = "件"
-        import os as _os
-        if _os.environ.get("LPF_DEBUG"):
-            print("DEBUG auto=", args.auto, "title=", repr(args.title),
-                  "unit=", repr(args.unit), "x=", repr(args.x_col),
-                  "y=", repr(args.y_col), "g=", repr(args.group_col), file=sys.stderr)
         title, unit = label(args.title, 64), label(args.unit, 30)
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")

@@ -19,10 +19,12 @@ import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = Path.cwd()
+LAST = None
+import time as _time
 
 DATA_TEMPLATES = [
     ("auto", "自动推荐（按列类型判断）"),
@@ -44,109 +46,46 @@ FRAMEWORK_TEMPLATES = [
 
 PAGE = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>法学配图 · 一键出图</title><style>
-*{box-sizing:border-box}
-body{margin:0;padding:28px 20px 60px;background:#fafafa;color:#1f1f1f;
- font-family:"Songti SC","SimSun",serif;font-size:14px;line-height:1.6}
-.wrap{max-width:860px;margin:0 auto}
-h1{font-size:20px;margin:0 0 4px}
-.sub{font-size:13px;color:#6b6b6b;margin-bottom:22px}
-.card{background:#fff;border:1px solid #e3e3e0;border-radius:10px;padding:18px 20px;margin-bottom:14px}
-.f{margin-bottom:12px}
-.f:last-child{margin-bottom:0}
-label{display:block;font-size:12px;color:#6b6b6b;margin-bottom:4px}
-input,select{width:100%;padding:9px 11px;border:1px solid #d4d4d0;border-radius:7px;
- background:#fff;color:#1f1f1f;font:inherit;font-size:14px}
-input:focus,select:focus{outline:none;border-color:#1f1f1f}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.go{width:100%;padding:12px;background:#1f1f1f;color:#fff;border:none;border-radius:8px;
- font:inherit;font-size:15px;font-weight:600;cursor:pointer;margin-top:6px}
-.go:disabled{opacity:.5;cursor:default}
-details{margin-top:14px;border-top:1px solid #eee;padding-top:12px}
-summary{font-size:13px;color:#6b6b6b;cursor:pointer}
-.adv{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px}
-.adv .f{margin-bottom:0}
-#status{font-size:13px;margin-top:12px;min-height:20px}
-.bad{color:#a33}.good{color:#256d34}
-#shot{width:100%;border:1px solid #e3e3e0;border-radius:8px;margin-top:12px;background:#fff;display:none}
-.cap{font-size:13px;background:#fff;border:1px solid #e3e3e0;border-radius:8px;padding:14px;
- margin-top:12px;white-space:pre-wrap;display:none}
-.chk{font-size:12.5px;margin-top:10px;display:none}
-.chk div{padding:5px 0;border-bottom:1px solid #f0f0ee}
-.chk div:last-child{border-bottom:none}
-.pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:5px;margin-right:6px}
-.pok{background:#e8f3ea;color:#256d34;border:1px solid #cfe6d5}
-.pno{background:#fbeaea;color:#a33;border:1px solid #f0d5d5}
-.pend{background:#fdf5e6;color:#8a6d1f;border:1px solid #f0e2c4}
-.hint{font-size:12px;color:#8a8a8a;margin-top:6px}
+<title>法学配图 · 当前成品</title><style>
+body{margin:0;background:#1b1f24;color:#e8e6e1;font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+ font-size:14px;line-height:1.5;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.wrap{max-width:960px;width:100%;padding:28px}
+h1{font-size:16px;margin:0 0 4px;color:#e8e6e1}
+.sub{font-size:12px;color:#7d848d;margin-bottom:18px}
+img{width:100%;border-radius:8px;background:#fdfdfc;display:block}
+.none{background:#22272e;border-radius:8px;padding:40px;text-align:center;color:#7d848d}
+.btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+a.b{padding:8px 14px;background:#2a3037;color:#e8e6e1;border-radius:7px;text-decoration:none;font-size:13px}
+.cap{font-size:13px;background:#22272e;border-radius:8px;padding:14px;margin-top:16px;white-space:pre-wrap;color:#c9d1d9}
+.chk{margin-top:14px;font-size:12.5px}
+.chk div{padding:4px 0}
+.pill{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:4px;margin-right:8px}
+.pok{background:#1f3d2b;color:#57d9a3}.pno{background:#4a2a22;color:#f0883e}
+.pend{background:#3d341f;color:#d4a72c}
 </style></head><body><div class="wrap">
-<h1>法学配图 · 一键出图</h1>
-<div class="sub">填数据、选图型、点生成。渲染由本地 Python 完成，页面不画图、不联网。</div>
-
-<div class="card">
- <div class="f"><label>数据文件（CSV / TSV）</label><input id="file" placeholder="如 数据/裁判结果.csv"></div>
- <div class="row">
-  <div class="f"><label>图型</label><select id="tpl"></select></div>
-  <div class="f"><label>图题</label><input id="title" placeholder="如：各年裁判结果分布"></div>
- </div>
- <button class="go" id="go" onclick="gen()">生成图片</button>
- <div id="status"></div>
- <details><summary>高级设置（都有默认值，一般不用动）</summary>
-  <div class="adv">
-   <div class="f"><label>横轴列</label><select id="x"><option value="">自动</option></select></div>
-   <div class="f"><label>数值列</label><select id="y"><option value="">自动</option></select></div>
-   <div class="f"><label>分组列</label><select id="g"><option value="">自动</option></select></div>
-   <div class="f"><label>单位</label><input id="unit" placeholder="件"></div>
-   <div class="f"><label>呈现</label><select id="mode"><option value="count">频数</option><option value="pct">占比</option></select></div>
-   <div class="f"><label>方向</label><select id="dir"><option value="v">纵向</option><option value="h">横向（长名称）</option></select></div>
-   <div class="f"><label>中文字体</label><select id="cjk"><option value="songti">宋体</option><option value="fangsong">仿宋</option><option value="kaiti">楷体</option><option value="auto">自动</option></select></div>
-   <div class="f"><label>色阶</label><select id="ramp"><option value="cprint">黑白灰（C刊）</option><option value="coolink">冷墨蓝</option></select></div>
-   <div class="f"><label>版芯宽</label><select id="w"><option value="150">150mm</option><option value="155">155mm</option><option value="170">170mm</option></select></div>
-   <div class="f"><label>字号</label><select id="fs"><option value="1.0">标准</option><option value="1.15">放大一档</option><option value="1.3">放大两档</option></select></div>
-   <div class="f"><label>位图</label><select id="dpi"><option value="300">300 DPI</option><option value="600">600 DPI</option></select></div>
-   <div class="f"><label>图号</label><input id="fig" placeholder="留空自动留待排版"></div>
-   <div class="f"><label>资料来源</label><input id="src" placeholder="作者基于…自制"></div>
-   <div class="f"><label>样本区间</label><input id="per" placeholder="2021—2025年"></div>
-   <div class="f"><label>纳入口径</label><input id="scp" placeholder="每件仅计一次"></div>
-  </div>
- </details>
-</div>
-
-<div class="card" id="result" style="display:none">
- <img id="shot" alt="生成结果">
- <div class="cap" id="cap"></div>
- <div class="chk" id="chk"></div>
- <div class="hint" id="where"></div>
+<h1>当前成品</h1>
+<div class="sub">编辑请回到与助手的对话；本页面只展示与下载最近一次渲染结果。</div>
+<div id="stage" class="none">尚未渲染。回到对话里描述你的需求即可。</div>
+<div class="cap" id="cap" style="display:none"></div>
+<div class="chk" id="chk"></div>
+<div class="btns" id="btns" style="display:none">
+ <a class="b" id="dlPng" download>下载 PNG</a><a class="b" id="dlSvg" download>下载可编辑 SVG</a>
+ <a class="b" id="dlCap" download>下载图注</a>
 </div>
 </div>
 <script>
-const DATA=__DATA_T__, FW=__FW_T__;
-const el=document.getElementById.bind(document);
-el("tpl").innerHTML=DATA.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")
- +FW.map(t=>`<option value="fw:${t[0]}">框架图 · ${t[1]}</option>`).join("");
-async function gen(){
- el("go").disabled=true; el("status").textContent="正在渲染…"; el("status").className="";
- const body={file:el("file").value,tpl:el("tpl").value,title:el("title").value,
-  x:el("x").value,y:el("y").value,g:el("g").value,unit:el("unit").value,
-  mode:el("mode").value,dir:el("dir").value,cjk:el("cjk").value,ramp:el("ramp").value,
-  w:el("w").value,fs:el("fs").value,dpi:el("dpi").value,fig:el("fig").value,
-  src:el("src").value,per:el("per").value,scp:el("scp").value};
- try{
-  const r=await fetch("/api/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const j=await r.json();
-  if(!j.ok){el("status").textContent="失败："+j.error;el("status").className="bad";el("go").disabled=false;return;}
-  el("result").style.display="block";
-  const shot=el("shot"); shot.src=j.image; shot.style.display="block";
-  const cap=el("cap"); cap.textContent=j.caption; cap.style.display="block";
-  const chk=el("chk"); chk.style.display="block";
-  chk.innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}<div class="hint">${c.evidence||""}</div></div>`).join("")
-   +(j.manual||[]).map(m=>`<div><span class="pill pend">待核</span>${m.item}<div class="hint">${m.how||""}</div></div>`).join("");
-  el("where").textContent="产物目录："+j.dir+"（含 PNG、可编辑 SVG、图注、数值与文字审计）";
-  el("status").textContent=j.meets?"已生成，印刷有效字号 "+j.font_pt+"pt":"已生成，但有效字号 "+j.font_pt+"pt 低于 9pt，建议缩短标签或拆图";
-  el("status").className=j.meets?"good":"bad";
- }catch(e){el("status").textContent="请求失败："+e.message;el("status").className="bad";}
- el("go").disabled=false;
-}
+fetch("/api/last").then(r=>r.json()).then(j=>{
+ if(!j.ok)return;
+ const img=document.getElementById("stage");
+ img.className=""; img.innerHTML=`<img src="${j.image}?t=${Date.now()}" alt="成品图">`;
+ const cap=document.getElementById("cap");
+ cap.textContent=j.caption||""; cap.style.display=j.caption?"block":"none";
+ const chk=document.getElementById("chk");
+ chk.innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("")
+  +(j.manual||[]).map(m=>`<div><span class="pill pend">人工</span>${m.item}</div>`).join("");
+ const b=document.getElementById("btns"); b.style.display="flex";
+ document.getElementById("dlPng").href=j.image;
+});
 </script></body></html>"""
 
 
@@ -231,7 +170,7 @@ def render(payload):
     if not path or not path.exists():
         return {"ok": False, "error": "数据文件不存在或不在工作目录内"}
     tpl = payload.get("tpl", "auto")
-    out_dir = ROOT / "out" / "工作台"
+    out_dir = ROOT / "out" / "工作台" / f"r{int(_time.time() * 1000) % 100000000}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if tpl.startswith("fw:"):
@@ -285,7 +224,7 @@ def render(payload):
     image = target / ("chart.png" if (target / "chart.png").exists() else "framework.png")
     return {
         "ok": True,
-        "image": "/img?p=" + str(image.relative_to(ROOT)),
+        "image": "/img?p=" + quote(str(image.relative_to(ROOT))),
         "caption": caption_path.read_text(encoding="utf-8") if caption_path.exists() else "",
         "checks": verdict.get("auto", []),
         "manual": verdict.get("manual_pending", []),
@@ -306,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/api/last":
+            return self._send(200, jsonable(LAST or {"ok": False}), "application/json")
         if parsed.path == "/":
             page = (PAGE.replace("__DATA_T__", jsonable(DATA_TEMPLATES))
                         .replace("__FW_T__", jsonable(FRAMEWORK_TEMPLATES)))
@@ -334,7 +275,12 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return self._send(200, '{"ok":false,"error":"请求格式有误"}', "application/json")
-        return self._send(200, jsonable(render(payload)), "application/json")
+        result = render(payload)
+        global LAST
+        if result.get("ok"):
+            LAST = {"ok": True, "image": result["image"], "caption": result["caption"],
+                    "checks": result["checks"], "manual": result["manual"]}
+        return self._send(200, jsonable(result), "application/json")
 
     def log_message(self, *args):
         return
