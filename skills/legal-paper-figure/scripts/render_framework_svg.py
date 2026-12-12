@@ -7,9 +7,9 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, export,
-                                     fit_to_print_width, fonts, label, output_directory, plotting,
-                                     print_size_report, self_check_preview, text_audit)
+from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, enforce_min_font,
+                                     export, fit_to_print_width, fonts, label, output_directory,
+                                     plotting, print_size_report, self_check_preview, text_audit)
 
 # 构型预设：从期刊范式与工作台范式中抽象出的可编辑骨架，只生成结构 JSON，
 # 渲染仍由本脚本完成，避免前端即兴作图带来的数值与文字失真。
@@ -385,6 +385,8 @@ def main():
                         help="位图导出分辨率，默认 300；投稿需高清可选 600")
     parser.add_argument("--self-check-mm", dest="self_check_mm", type=float, default=0,
                         help="额外输出按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
+    parser.add_argument("--min-font-pt", dest="min_font_pt", type=float, default=9.0,
+                        help="印刷有效字号下限，低于该值的文字先抬升再检查溢出；填 0 关闭")
     parser.add_argument("--emit-preset", choices=tuple(PRESETS), default=None,
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--allow-latin-fallback", action="store_true")
@@ -451,6 +453,7 @@ def main():
             fig, ax, texts, edge_texts = draw(plt, mode, sections, nodes, edges, boundaries)
         apply_font_scale(fig, args.font_scale)
         fit_to_print_width(fig, args.print_width_mm)
+        font_floor = 0
         try:
             details = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             fig.canvas.draw()
@@ -489,6 +492,10 @@ def main():
                 fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             fitted = round(args.font_scale * shrink, 2)
+            font_floor = enforce_min_font(fig, args.min_font_pt)
+            if font_floor:
+                fig.canvas.draw()
+                renderer = fig.canvas.get_renderer()
             if overflow():
                 raise UserError("E_LAYOUT",
                                 f"在 {args.print_width_mm:g}mm 版宽下仍溢出：请缩短节点或关系标签、"
@@ -519,7 +526,8 @@ def main():
                 manifest = {
                     "chart_type": "framework_" + mode, "fonts": details,
                     "cjk_style": args.cjk_style, "font_scale": args.font_scale,
-                    "font_scale_applied": fitted, "print_size": size_report,
+                    "font_scale_applied": fitted, "font_floor_bumped": font_floor,
+                "print_size": size_report,
                     "svg_text_mode": args.svg_text_mode,
                     "nodes": len(nodes), "edges": len(edges), "description": description,
                 "boundaries": sorted(boundaries),

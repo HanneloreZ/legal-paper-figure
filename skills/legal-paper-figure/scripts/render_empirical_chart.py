@@ -171,6 +171,26 @@ def fit_to_print_width(fig, target_mm):
     return ratio
 
 
+def enforce_min_font(fig, floor_pt):
+    """把图内所有低于下限的文字抬到下限。
+
+    版芯确定后，印刷有效字号等于图内字号，因此小字问题的真正来源往往是
+    脚本自身写死的 8pt 注记（分档图例、柱顶读数等），而不是版面物理限制。
+    """
+    if not floor_pt or floor_pt <= 0:
+        return 0
+    from matplotlib.text import Text
+
+    bumped = 0
+    for node in fig.findobj(Text):
+        if not node.get_text().strip():
+            continue
+        if node.get_fontsize() < floor_pt:
+            node.set_fontsize(floor_pt)
+            bumped += 1
+    return bumped
+
+
 def print_size_report(fig, target_mm=150.0):
     """按目标印刷版宽换算有效字号，避免“图上 10pt、印出来 6pt”。"""
     from matplotlib.text import Text
@@ -180,12 +200,13 @@ def print_size_report(fig, target_mm=150.0):
     ratio = target_mm / figure_mm if figure_mm else 1.0
     sizes = [node.get_fontsize() for node in fig.findobj(Text) if node.get_text().strip()]
     smallest = min(sizes) if sizes else 0.0
+    effective = smallest * ratio
     return {
         "figure_width_mm": round(figure_mm, 1),
         "target_width_mm": round(target_mm, 1),
-        "min_font_pt": round(smallest, 1),
-        "min_font_pt_at_target": round(smallest * ratio, 1),
-        "meets_9pt_at_target": bool(smallest * ratio >= 9.0),
+        "min_font_pt": round(smallest, 2),
+        "min_font_pt_at_target": round(effective, 2),
+        "meets_9pt_at_target": bool(effective >= 9.0 - 1e-6),
     }
 
 
@@ -878,6 +899,8 @@ def main():
                         help="位图导出分辨率，默认 300；投稿需高清可选 600")
     parser.add_argument("--self-check-mm", dest="self_check_mm", type=float, default=0,
                         help="额外输出一张按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
+    parser.add_argument("--min-font-pt", dest="min_font_pt", type=float, default=9.0,
+                        help="印刷有效字号下限，低于该值的图内文字自动抬升，默认 9pt；填 0 关闭")
     parser.add_argument("--palette-preset", dest="palette_preset",
                         choices=tuple(PALETTE_PRESETS), default=None,
                         help="命名色阶：cprint 纯正黑白灰（C 刊印刷）/ coolink 低饱和冷墨蓝")
@@ -943,6 +966,7 @@ def main():
             fig = draw_chart(plt, args, summary, labels, groups, values, title, unit)
         apply_font_scale(fig, args.font_scale)
         fit_to_print_width(fig, args.print_width_mm)
+        summary["font_floor_bumped"] = enforce_min_font(fig, args.min_font_pt)
         try:
             summary["fonts"] = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             summary["print_size"] = print_size_report(fig, args.print_width_mm)

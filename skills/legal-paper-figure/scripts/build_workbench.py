@@ -144,7 +144,7 @@ HTML = """<!DOCTYPE html>
 
 <h2>六、结构 JSON（框架 / 流程图用）</h2>
 <textarea id="json"></textarea>
-<div class="hint">数据图无需该文件；框架图可点「载入所选构型骨架」后直接改节点与关系。</div>
+<div class="hint">数据图无需该文件；框架图的骨架会随上方控件<b>实时改写</b>；一旦手动编辑过此处内容，切换控件不再覆盖。<span id="dirty"></span></div>
 
 <div class="row">
   <button onclick="loadPreset()">载入所选构型骨架</button>
@@ -156,6 +156,7 @@ HTML = """<!DOCTYPE html>
 
 <h2>渲染命令</h2>
 <pre id="cmd"></pre>
+<div class="hint" id="summary">—</div>
 <h2>预览</h2>
 __PREVIEW_BLOCK__
 
@@ -233,21 +234,39 @@ function preflight() {
   return `python scripts/validate_and_mask.py ${el("dataFile").value || "数据表.csv"} --mode check`;
 }
 
-function refresh() { el("cmd").textContent = command(); }
+let jsonDirty = false;
 
-function loadPreset() {
+function refresh() {
+  if (!jsonDirty) syncSkeleton();          // 未手改时，控件变化实时重写骨架
+  el("cmd").textContent = command();
+  const s = styleObj();
+  const sm = el("summary");
+  if (sm) sm.textContent =
+    `图型 ${el("template").value}｜中文 ${s.cjk_style}｜字号 ×${s.font_scale}｜` +
+    (s.palette ? "自定义色板" : "色阶 " + s.palette_preset) +
+    `｜版芯 ${s.print_width_mm}mm｜${s.dpi} DPI｜虚线域 ${s.boundary_visible ? "显示" : "隐藏"}` +
+    (el("figNo").value.trim() ? `｜图号 ${el("figNo").value.trim()}` : "");
+}
+
+function skeleton() {
   const key = el("template").value;
-  let body = PRESETS[key];
-  if (!body) body = PRESETS["layered"];
+  let body = PRESETS[key] || PRESETS["layered"];
   const clone = JSON.parse(JSON.stringify(body));
-  if (el("boundary").value === "off") {
-    ["groups", "layers"].forEach(k => (clone[k] || []).forEach(g => delete g.boundary));
-  }
+  ["groups", "layers"].forEach(k => {
+    const list = clone[k] || [];
+    if (el("boundary").value === "off") list.forEach(g => delete g.boundary);
+    else if (list.length && !list.some(g => g.boundary)) {
+      list[list.length - 1].boundary = true;   // 默认把最后一个分区标为域外，可再手改
+    }
+  });
   if (el("title").value) clone.title = el("title").value;
   if (el("source").value) clone.source = el("source").value;
-  el("json").value = JSON.stringify(clone, null, 2);
-  refresh();
+  return clone;
 }
+
+function syncSkeleton() { el("json").value = JSON.stringify(skeleton(), null, 2); }
+
+function loadPreset() { jsonDirty = false; syncSkeleton(); refresh(); }
 
 function save(name, text) {
   const blob = new Blob([text], {type: "application/json;charset=utf-8"});
@@ -263,6 +282,7 @@ function saveStyle() { save("style.json", JSON.stringify(styleObj(), null, 2)); 
 function copyCmd() { navigator.clipboard.writeText(command()).then(() => alert("命令已复制")); }
 function copyPre() { navigator.clipboard.writeText(preflight()).then(() => alert("预检命令已复制")); }
 
+el("json").addEventListener("input", () => { jsonDirty = true; el("dirty").textContent = "（已手改，切换控件不再覆盖；点「载入所选构型骨架」可恢复）"; refresh(); });
 el("kind").addEventListener("change", syncTemplates);
 ["template", "cjk", "fontScale", "ramp", "widthMm", "dpi", "selfCheck", "svgMode", "boundary",
  "percent", "horizontal", "sort", "multiples", "values", "extras", "xCol", "yCol", "gCol",

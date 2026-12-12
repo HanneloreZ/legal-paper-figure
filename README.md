@@ -64,6 +64,7 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 --palette-preset cprint|coolink       # 命名色阶：C 刊黑白灰 / 低饱和冷墨蓝
 --dpi 600                             # 高清位图（默认 300）
 --self-check-mm 155                   # 另存实寸预览 self_check.png，Word 1:1 目检字号
+--min-font-pt 9                       # 小字自动抬升下限（分档图例、柱顶读数等）
 --emit-preset triad-dual-track        # 先生成构型骨架 JSON（三极双轨 / 顶冠双列·外环）
 ```
 
@@ -77,7 +78,7 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 python scripts/build_workbench.py --out workbench.html --data 你的表.csv --preview out/图1/chart.png
 ```
 
-页面提供 12 种图型/构型、CSV 列名下拉、读数标注（占比/横向排序/柱顶数值/中位数/热力分档/桑基合计/图注关注类别）、版式与印刷（中文字体、字号档、色阶、版芯宽、DPI、实寸自检）与来源口径设置，一键导出 `chart.json` / `style.json` 并复制渲染命令。
+页面提供 14 种图型/构型、CSV 列名下拉、读数标注（占比/横向排序/柱顶数值/中位数/热力分档/桑基合计/图注关注类别）、版式与印刷（中文字体、字号档、色阶、版芯宽、DPI、实寸自检）与来源口径设置，一键导出 `chart.json` / `style.json` 并复制渲染命令。框架图骨架随控件**实时改写**；一旦手动编辑过 JSON 文本框，切换控件不再覆盖你的修改。
 
 **工作台只生成参数，不绘图**——页面内不含任何绘图代码（无 `getContext`/`drawImage`/动态 SVG 拼接），图形始终由 Python 脚本确定性渲染；`--preview` 展示的也是 Python 的产物。
 
