@@ -969,6 +969,9 @@ def main():
         summary["font_floor_bumped"] = enforce_min_font(fig, args.min_font_pt)
         try:
             summary["title"] = title
+            summary["data_file"] = Path(args.input).name
+            summary["columns"] = {"x_col": args.x_col, "y_col": args.y_col or "（每行计数）",
+                                  "group_col": args.group_col or ""}
             summary["fonts"] = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             summary["print_size"] = print_size_report(fig, args.print_width_mm)
             summary["theme"] = args.theme
