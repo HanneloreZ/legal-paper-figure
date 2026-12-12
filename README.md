@@ -1,0 +1,97 @@
+# legal-paper-figure
+
+法学论文合规配图 Skill —— 为法学实证论文与教义/治理类论文生成可发表的统计图、审查路径图、治理架构图与泳道流程图。
+
+**核心原则**：大模型只做意图解析、内容分类与参数映射，**统计计算与图形渲染 100% 由本地 Python 脚本确定性完成**，从机制上杜绝数值幻觉。
+
+## 它解决什么
+
+| 常见痛点 | 本项目的处理 |
+| --- | --- |
+| Excel 截图分辨率低、中英字体混排混乱 | 自动绑定宋体/仿宋/楷体 + Times New Roman，输出 300 DPI PNG |
+| 通用 AI 绘图工具数值幻觉、中文乱码 | 数值只来自你的数据表与脚本统计输出，正文描述逐数绑定 |
+| 法学核心期刊纸质版黑白印刷，彩色图糊成一片 | 5 级灰度阶梯 + 斜线/点阵纹理（Hatching）+ 虚实线型 |
+| 图题、来源注不符合《法学引注手册》体例 | 自动产出图题 + 来源注（含 N、样本区间、清洗口径）+ 100–150 字客观统计描述 |
+| 生成后难以微调，只能反复改 prompt | 分层 SVG 源（真 `<text>` 元素）+ 调色板/字体风格/字号一键复渲染 |
+
+## 能力
+
+**实证统计图**（`scripts/render_empirical_chart.py`）：`trend_line` 趋势折线、`stacked_bar` 堆叠柱、`grouped_bar` 分组柱、`box_plot` 箱线、`sankey_flow` 桑基流转、`heatmap` 灰度热力、`pie` 饼环。
+
+**框架与流程图**（`scripts/render_framework_svg.py`）：`layered` 分层审查路径、`governance` 多主体治理架构、`swimlane` 角色×阶段泳道图。
+
+**输入端接口**：接受论文草稿/段落、脱敏 CSV/TSV、结构 JSON，也接受自然语言、bullet points 或一张成熟样图作样板（仅提取样式特征，不读取样图数据）。
+
+**输出端**：可编辑分层 SVG + 300 DPI PNG 终稿 + `caption.md`（图题/来源注/正文描述）+ `stats_summary.json`（数值审计）+ `text_audit.json`（图内文字逐条校对清单，防错字）。
+
+## 快速开始
+
+```bash
+# 1. 环境自检（探测 OS / Python / matplotlib / 中文字体）
+python skills/legal-paper-figure/scripts/setup_environment.py
+
+# 2. 脱敏预检（命中案号/身份证/手机号即阻断，退出码 3）
+python skills/legal-paper-figure/scripts/validate_and_mask.py examples/sample_empirical_cases.csv --mode check
+
+# 3. 渲染实证图
+python skills/legal-paper-figure/scripts/render_empirical_chart.py \
+  examples/sample_empirical_cases.csv \
+  --chart-type stacked_bar --title "样本裁判结果构成" \
+  --x-col 年份 --y-col 频数 --group-col 裁判结果 --unit 件 --percent \
+  --out-dir out/stacked
+
+# 4. 渲染框架图
+python skills/legal-paper-figure/scripts/render_framework_svg.py \
+  examples/sample_review_framework.json --out-dir out/layer
+```
+
+## 后期编辑（无需重写 prompt）
+
+```bash
+--cjk-style songti|fangsong|kaiti|auto   # 中文风格；数字西文固定 Times New Roman
+--palette "#1f1f1f,#595959,#999999"      # 整体换色，SVG/PNG 同步
+--font-scale 1.15                        # 全局字号缩放
+--style-file style.json                  # 同一论文多图统一风格
+--svg-text-mode none|path                # 真文字可编辑 / 字形轮廓归档
+```
+
+单元素微调：直接在 Word（2016+ 可插入 SVG）、Illustrator 或 Inkscape 中打开 SVG，节点与图层均为独立可编辑对象。数值与口径变更请改数据或参数后复渲染，不要手改图内数字。
+
+## 目录结构
+
+```text
+skills/legal-paper-figure/
+├── SKILL.md                      # Agent Skills 规范说明书（11 项要素）
+├── references/                   # 知识库：期刊图式、选型矩阵、视觉规范、
+│   └── ...                       # 图注体例、脱敏规则、输入就绪度、样式采集接口
+└── scripts/                      # 纯 CLI，本地离线，零网络请求
+examples/                         # 脱敏合成示例数据（非真实案件）
+```
+
+## 安全与合规
+
+- 全脚本离线运行，不外传任何用户数据；日志仅记录任务类型与相对路径，不落盘敏感原文。
+- 示例数据均为合成或脱敏聚合数据，不含真实案号、当事人姓名、证件号或联系方式。
+- 本仓库不包含任何期刊原文图片，规避二次分发版权问题。
+
+## 依赖
+
+| 组件 | 用途 | 许可 |
+| --- | --- | --- |
+| Python ≥ 3.9 | 运行环境 | PSF |
+| matplotlib ≥3.8,<3.11 | 确定性渲染 | Matplotlib License（基于 PSF） |
+| 系统字体 | 宋体/仿宋/楷体 + Times New Roman | 随安装来源，本仓库不分发字体 |
+
+本仓库不含二进制资源与模型权重，全部为纯文本 Markdown 与 Python 源码。
+
+## License
+
+本项目采用**源码可见许可**（详见 [LICENSE](LICENSE)），并非 OSI 认证的开源许可证。要点：
+
+- ✅ 允许：个人学习、研究，以及本人日常法学论文写作中的非商业使用
+- ❌ 禁止：商业使用；用于各类竞赛、征文、评奖、项目申报；未经授权的二次发布、镜像、打包分发；去除署名与许可文本
+- ⚠️ 责任：使用者须自行完成数据脱敏、统计口径核对与学术规范审查；本项目不提供法律意见，也不对生成结果作担保
+
+第三方依赖（Python、matplotlib）各自适用其原始许可，本条款不予改变。本仓库不包含任何期刊原文图片、论文全文或字体文件。
+
+如需超出上述范围的授权，请通过仓库主页公开的联系方式事先取得书面许可。

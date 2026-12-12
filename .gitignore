@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 渲染产物与本地审计（不入库）
+out/
+outputs/
+*.png
+*.jpg
+*.svg
+.legal_figure_audit.jsonl
+.legal_figure_mpl/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 版权敏感素材：样图库与原始抓取数据一律不入库
+期刊样图库/
+*_testpack/

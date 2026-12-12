@@ -1,0 +1,58 @@
+{
+  "layout": "layered",
+  "title": "拟议内部复核的条件与分流路径",
+  "source": "模拟论文草稿第四节所设的解释路径",
+  "description": "接到复核申请后，先核对是否属于内部复核范围。属于该范围的申请进入内部复核。超出该范围的申请，由受理端告知可用的外部救济渠道。",
+  "layers": [
+    {
+      "id": "a",
+      "label": "受理"
+    },
+    {
+      "id": "b",
+      "label": "核对条件"
+    },
+    {
+      "id": "c",
+      "label": "分流"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "request",
+      "label": "收到复核申请",
+      "section": "a"
+    },
+    {
+      "id": "scope",
+      "label": "核对复核范围",
+      "section": "b"
+    },
+    {
+      "id": "internal",
+      "label": "进入内部复核",
+      "section": "c"
+    },
+    {
+      "id": "external",
+      "label": "告知外部救济渠道",
+      "section": "c"
+    }
+  ],
+  "edges": [
+    {
+      "from": "request",
+      "to": "scope"
+    },
+    {
+      "from": "scope",
+      "to": "internal",
+      "label": "属于范围"
+    },
+    {
+      "from": "scope",
+      "to": "external",
+      "label": "超出范围"
+    }
+  ]
+}

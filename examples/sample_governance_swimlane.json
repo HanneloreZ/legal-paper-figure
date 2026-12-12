@@ -1,0 +1,30 @@
+{
+  "layout": "swimlane",
+  "title": "拟议平台争议治理方案的主体与处理阶段",
+  "source": "模拟论文草稿第五节所提的制度方案",
+  "description": "运营环节在记录阶段保存材料，审查环节核对事实和程序。审查结果反馈运营环节说明理由。涉及救济申请的事项由救济环节受理。",
+  "groups": [
+    {"id":"platform","label":"运营主体"},
+    {"id":"review","label":"审查主体"},
+    {"id":"remedy","label":"救济主体"}
+  ],
+  "phases": [
+    {"id":"record","label":"记录留存"},
+    {"id":"assess","label":"事实与程序审查"},
+    {"id":"feedback","label":"结果反馈"},
+    {"id":"appeal","label":"救济受理"}
+  ],
+  "nodes": [
+    {"id":"record","label":"保存相关记录","section":"platform","phase":"record"},
+    {"id":"assess","label":"核对事实与程序","section":"review","phase":"assess"},
+    {"id":"report","label":"反馈审查结果","section":"review","phase":"feedback"},
+    {"id":"explain","label":"说明处理理由","section":"platform","phase":"feedback"},
+    {"id":"appeal","label":"受理救济申请","section":"remedy","phase":"appeal"}
+  ],
+  "edges": [
+    {"from":"record","to":"assess","label":"移交记录"},
+    {"from":"assess","to":"report","label":"形成结论"},
+    {"from":"report","to":"explain","label":"反馈"},
+    {"from":"assess","to":"appeal","label":"涉及救济申请"}
+  ]
+}
