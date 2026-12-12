@@ -1,7 +1,8 @@
 ---
 name: legal-paper-figure
-description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼环）、分层审查路径图、治理架构图与泳道流程图。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
-version: 0.2.0
+description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图）、分层审查路径图、治理架构图与泳道流程图。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
+metadata:
+  version: 0.2.1
 ---
 
 # 法学论文合规配图
@@ -37,17 +38,21 @@ version: 0.2.0
 
 **后期编辑通道**（改图不重新写 prompt）：
 | 需求 | 手段 |
-|---|---|
-| 整体换色 | `--palette "#hex1,#hex2,..."`（SVG/PNG 同步） |
-| 中文字体风格 | `--cjk-style songti / fangsong / kaiti / auto`；数字与西文固定 Times New Roman |
-| 字号整体缩放 | `--font-scale 1.15` |
-| 多图统一风格 | `--style-file style.json`（含以上三项） |
-| 单元素微调 | 直接在 Word/Illustrator 打开 SVG（真 `<text>` 元素、分层 `<g>`） |
+| --- | --- |
+| 整体换色 | `--palette "#hex1,#hex2,..."`，或写在 `style.json` 里（支持字符串与数组；须为 `#RGB`/`#RRGGBB`，至少 2 色，系列多于色数时自动循环取色） |
+| 中文字体风格 | `--cjk-style songti / fangsong / kaiti / auto`；数字与西文固定 Times New Roman；指定风格缺字自动回退并在摘要记录 `cjk_style_fell_back` |
+| 图内文字整体放大 | `--font-scale`（0.5–3，只放大文字；溢出版面时脚本自动逐级回收并在摘要记录 `font_scale_applied`） |
+| 印刷后字号够不够 | `--print-width-mm`（默认 150mm）：**先把画布缩到目标版宽再排版**，图内字号即印刷字号。框架图会在该版宽下自动收缩到不溢出，并上报 `min_font_pt_at_target` 与 `meets_9pt_at_target`；低于 9pt 时给出"缩短标签／减少节点／拆图"的具体建议 |
+| 图注关注点 | `--focus 类别名`、`--focus-x 2024`，不填时描述最高组合 |
+| 多图统一风格 | `--style-file style.json`（含以上各项） |
+| 单元素微调 | 直接在 Word/Illustrator 打开 SVG（`--svg-text-mode none` 为真 `<text>` 元素，`path` 为字形轮廓归档版） |
 | 数值/口径变更 | 改数据或参数后复渲染，禁止手改图内数字 |
 
 ## 5. 输出格式
 
-默认输出：300 DPI PNG 终稿（白底）、可编辑分层 SVG（真文字，`--svg-text-mode path` 可切换为字形轮廓归档版）、`caption.md`（图题+来源注+正文描述）、`stats_summary.json` / `framework_summary.json`（数值与结构审计）、`text_audit.json`（图内全部文字清单）。图号默认留待排版，`--figure-number` 可写入。框架图可 `--svg-only`。终稿位图仅 PNG；实际字体绑定与文字复核状态写入摘要。
+默认输出：300 DPI PNG 终稿（白底）、可编辑分层 SVG（真文字，`--svg-text-mode path` 可切换为字形轮廓归档版）、`caption.md`（图题+来源注+正文描述）、`stats_summary.json` / `framework_summary.json`（数值、字体绑定与印刷有效字号审计）、`text_audit.json`（图内文字逐条清单，含重复出现的次数）。
+
+门槛口径：趋势图脚本硬门槛为 2 个年度点（`--count-rows`/缺值仍受组合完整性约束），参考文件建议 ≥3 年才能称"趋势"，2 年只宜称"变化"并在正文措辞中体现。饼图类别 ≤6，且只接受单维构成：传入分组列时按轴标签合并求和（不再相互覆盖）。图例默认置于图外，位置由脚本按版面决定，不支持自定义锚点。图号默认留待排版，`--figure-number` 可写入。框架图可 `--svg-only`。终稿位图仅 PNG；实际字体绑定与文字复核状态写入摘要。
 
 ## 6. 异常分支
 

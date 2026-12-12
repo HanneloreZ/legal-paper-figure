@@ -20,6 +20,7 @@ from validate_and_mask import UserError, local_path, read_data, run_logged
 
 TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie")
 GRAYS = ("#1f1f1f", "#595959", "#8c8c8c", "#bfbfbf", "#e6e6e6")
+GRAYS_DEFAULT = GRAYS
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
 HATCHES = ("", "///", "...", "xxx", "\\\\\\")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
@@ -137,20 +138,88 @@ def plotting(svg_text_mode="none"):
     return plt
 
 
-def text_audit(fig, destination):
-    """导出图内全部文字清单，供逐条校对防错字。"""
+def apply_font_scale(fig, scale):
+    """字号整体放大：只改文字，不改画布，溢出版面时由后续字形/边界检查报 E_LAYOUT。"""
+    if not scale or abs(scale - 1.0) < 1e-6:
+        return False
     from matplotlib.text import Text
 
-    collected = []
-    for item in fig.findobj(Text):
-        raw = item.get_text().strip()
-        if raw and raw not in collected:
-            collected.append(raw)
+    for node in fig.findobj(Text):
+        node.set_fontsize(round(node.get_fontsize() * scale, 2))
+    return True
+
+
+def fit_to_print_width(fig, target_mm):
+    """把画布缩放到目标印刷版宽（保持长宽比）。
+
+    这样图内字号就是印在论文里的实际字号，避免出现"图上 10pt、
+    按 150mm 版芯排版后只剩 6pt"的情况。
+    """
+    if not target_mm or target_mm <= 0:
+        return None
+    width_in, height_in = fig.get_size_inches()
+    current_mm = width_in * 25.4
+    ratio = target_mm / current_mm
+    fig.set_size_inches(width_in * ratio, height_in * ratio, forward=True)
+    return ratio
+
+
+def print_size_report(fig, target_mm=150.0):
+    """按目标印刷版宽换算有效字号，避免“图上 10pt、印出来 6pt”。"""
+    from matplotlib.text import Text
+
+    width_in = fig.get_size_inches()[0]
+    figure_mm = width_in * 25.4
+    ratio = target_mm / figure_mm if figure_mm else 1.0
+    sizes = [node.get_fontsize() for node in fig.findobj(Text) if node.get_text().strip()]
+    smallest = min(sizes) if sizes else 0.0
+    return {
+        "figure_width_mm": round(figure_mm, 1),
+        "target_width_mm": round(target_mm, 1),
+        "min_font_pt": round(smallest, 1),
+        "min_font_pt_at_target": round(smallest * ratio, 1),
+        "meets_9pt_at_target": bool(smallest * ratio >= 9.0),
+    }
+
+
+def text_audit(fig, destination, stem, svg_text_mode="none"):
+    """导出图内全部文字清单，供逐条校对防错字。
+
+    默认从已渲染的 SVG 读取真实可见文字（含重复出现与位置），
+    因此清单与图面严格一致；字形轮廓模式下退回图形对象并标注来源。
+    """
+    from matplotlib.text import Text
+
+    items = []
+    if svg_text_mode == "none":
+        svg_path = destination / (stem + ".svg")
+        if svg_path.exists():
+            payload = svg_path.read_text(encoding="utf-8")
+            for match in re.finditer(r"<text[^>]*?(?:transform=\"[^\"]*\")?[^>]*>(.*?)</text>",
+                                     payload, re.S):
+                raw = re.sub(r"<[^>]+>", "", match.group(1))
+                raw = raw.replace("&#38;", "&").replace("&amp;", "&").strip()
+                if raw:
+                    items.append({"text": raw, "source": "svg"})
+    if not items:
+        for node in fig.findobj(Text):
+            raw = node.get_text().strip()
+            if raw:
+                items.append({"text": raw, "source": "figure_object"})
+    seen, ordered = {}, []
+    for it in items:
+        if it["text"] not in seen:
+            seen[it["text"]] = {"text": it["text"], "count": 0}
+            ordered.append(seen[it["text"]])
+        seen[it["text"]]["count"] += 1
     (destination / "text_audit.json").write_text(
-        json.dumps({"all_text": collected, "count": len(collected),
-                    "note": "请逐条核对图内文字无误后，再确认贴入论文"},
+        json.dumps({"all_text": [i["text"] for i in items],
+                    "labels": [{"text": i["text"], "occurrences": i["count"]} for i in ordered],
+                    "count": len(items), "distinct": len(ordered),
+                    "source": "rendered_svg" if items and items[0]["source"] == "svg" else "figure_objects",
+                    "note": "同一文字按出现次数逐条列出，请核对图面全部可见文字"},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return collected
+    return [i["text"] for i in items]
 
 
 @contextmanager
@@ -219,7 +288,11 @@ def summarize(rows, args):
     for row in rows:
         if not isinstance(row, dict) or any(key not in row for key in required):
             raise UserError("E_FIELDS", "部分行缺少所选字段，请按口径提供完整数据。")
-        key = (label(row[args.x_col], 18), label(row[group_col], 18) if group_col else "样本")
+        if chart == "pie" and group_col:
+            # 饼图只有一维构成：按轴标签合并求和，避免同名类别相互覆盖
+            key = (label(row[args.x_col], 18), "样本")
+        else:
+            key = (label(row[args.x_col], 18), label(row[group_col], 18) if group_col else "样本")
         value = Decimal(1) if args.count_rows else number(row[args.y_col], count=chart != "box_plot")
         values[key].append(value)
     x_labels = ordered((name for name, _ in values), "numeric" if chart == "trend_line" else "input")
@@ -360,6 +433,14 @@ def draw_heatmap(ax, args, summary, x_labels, groups, unit):
     values = {(cell["x"], cell["group"]): cell["count"] for cell in summary["cells"]}
     darkest = summary["cell_max"]
     gray_steps = ("#f6f6f6", "#dadada", "#b7b7b7", "#8b8b8b", "#575757", "#242424")
+    if len(GRAYS) >= 3 and tuple(GRAYS) != GRAYS_DEFAULT:
+        def luminance(h):
+            rgb = h.lstrip("#")
+            if len(rgb) == 3:
+                rgb = "".join(ch * 2 for ch in rgb)
+            r, g, b = (int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        gray_steps = tuple(sorted(GRAYS, key=luminance))[:6]
     for row, group in enumerate(groups):
         for column, category in enumerate(x_labels):
             count = values[category, group]
@@ -421,16 +502,18 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
             for i, group in enumerate(groups):
                 series = [data[(name, group)] for name in x_labels]
                 if chart == "trend_line":
-                    ax.plot(xx, series, color=colors[min(i, 2)], marker=MARKERS[i],
-                            linestyle=STYLES[i], linewidth=1.55, label=group, markersize=4)
+                    ax.plot(xx, series, color=colors[i % len(colors)], marker=MARKERS[i % len(MARKERS)],
+                            linestyle=STYLES[i % len(STYLES)], linewidth=1.55, label=group, markersize=4)
                 elif chart == "stacked_bar":
-                    ax.bar(xx, series, 0.64, bottom=floor, color=colors[i], hatch=HATCHES[i],
+                    ax.bar(xx, series, 0.64, bottom=floor, color=colors[i % len(colors)],
+                           hatch=HATCHES[i % len(HATCHES)],
                            edgecolor=INK, linewidth=0.55, label=group)
                     floor = [base + value for base, value in zip(floor, series)]
                 else:
                     width = 0.8 / len(groups)
                     centers = [index + (i - (len(groups) - 1) / 2) * width for index in xx]
-                    ax.bar(centers, series, width, color=colors[i], hatch=HATCHES[i],
+                    ax.bar(centers, series, width, color=colors[i % len(colors)],
+                           hatch=HATCHES[i % len(HATCHES)],
                            edgecolor=INK, linewidth=0.55, label=group)
             ax.set_ylim(bottom=0, top=100 if args.percent else None)
             if args.group_col:
@@ -475,22 +558,41 @@ def caption(args, title, unit, summary):
                 return Fraction(item["count"], summary["x_totals"][item["x"]])
             return item["count"]
 
-        cell = max(summary["cells"], key=compare_value)
-        ties = sum(compare_value(item) == compare_value(cell) for item in summary["cells"])
+        focus_group = getattr(args, "focus", None)
+        focus_x = getattr(args, "focus_x", None)
+        candidates = [item for item in summary["cells"]
+                      if (focus_group is None or item["group"] == focus_group)
+                      and (focus_x is None or item["x"] == focus_x)]
+        if not candidates:
+            known = "、".join(sorted({item["group"] for item in summary["cells"]}))
+            raise UserError("E_OPTION",
+                            f"指定的关注类别在数据中不存在，可选值：{known}。")
+        cell = (max(candidates, key=compare_value) if focus_group is None and focus_x is None
+                else candidates[0])
+        auto_max = focus_group is None and focus_x is None
+        ties = sum(compare_value(item) == compare_value(cell) for item in candidates)
         if chart == "sankey_flow":
             focus = f"从“{cell['x']}”流向“{cell['group']}”"
         else:
             axis_label = f"{cell['x']}年" if args.x_col in {"年份", "年度"} else f"“{cell['x']}”"
             focus = f"{axis_label}的“{cell['group']}”"
         measurement = "组内占比" if args.percent else "频数"
-        leader = measurement + ("并列最高的组合之一为" if ties > 1 else "最高的组合为")
         pct = (f"在横轴所属类别内部占{cell['within_x_pct']}%"
                if args.percent else f"占全图有效频数的{cell['overall_pct']}%")
-        body = (
-            f"按图注所列纳入规则，图中合计频数为{n}。{leader}{focus}，"
-            f"频数为{cell['count']}，{pct}。比较各组合时应沿用同一计数单位和分母口径，"
-            "以图示样本构成为解释范围。各组所覆盖的观察条件应结合来源注和样本说明一并核对。"
-        )
+        if not auto_max:
+            body = (
+                f"按图注所列纳入规则，图中合计频数为{n}。就指定关注的{focus}而言，"
+                f"频数为{cell['count']}，{pct}。该数值按图示同一分母口径计算，"
+                "比较其他组合时应沿用该口径与样本范围。"
+                "各组所覆盖的观察条件应结合来源注和样本说明一并核对。"
+            )
+        else:
+            leader = measurement + ("并列最高的组合之一为" if ties > 1 else "最高的组合为")
+            body = (
+                f"按图注所列纳入规则，图中合计频数为{n}。{leader}{focus}，"
+                f"频数为{cell['count']}，{pct}。比较各组合时应沿用同一计数单位和分母口径，"
+                "以图示样本构成为解释范围。各组所覆盖的观察条件应结合来源注和样本说明一并核对。"
+            )
     prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
     ready = bool(args.source and args.period and args.scope)
     summary.update({"source": source, "period": period, "scope": scope,
@@ -519,6 +621,8 @@ def main():
     parser.add_argument("--figure-number", type=int)
     parser.add_argument("--in-figure-title", action="store_true")
     parser.add_argument("--source")
+    parser.add_argument("--focus", help="图注关注类别（系列名），不填则描述最高组合")
+    parser.add_argument("--focus-x", dest="focus_x", help="图注关注的横轴取值，如 2024")
     parser.add_argument("--period")
     parser.add_argument("--scope")
     parser.add_argument("--out-dir", required=True)
@@ -526,7 +630,9 @@ def main():
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti 宋体 / fangsong 仿宋 / kaiti 楷体 / auto；数字西文固定 Times New Roman")
     parser.add_argument("--palette", help="逗号分隔十六进制色板，覆盖默认灰度/学术配色")
-    parser.add_argument("--font-scale", type=float, default=1.0, help="全局字号缩放系数")
+    parser.add_argument("--font-scale", type=float, default=1.0, help="整幅等比缩放系数（画布与字号同步）")
+    parser.add_argument("--print-width-mm", dest="print_width_mm", type=float, default=150.0,
+                        help="目标印刷版宽，用于换算有效字号，默认 150mm")
     parser.add_argument("--style-file", help="样式 JSON（palette/font_scale/cjk_style/svg_text_mode）")
     parser.add_argument("--svg-text-mode", choices=("none", "path"), default="none",
                         help="none=SVG 文字可编辑（默认）；path=字形转轮廓归档")
@@ -538,10 +644,29 @@ def main():
             args.font_scale = style.get("font_scale", args.font_scale)
             args.cjk_style = style.get("cjk_style", args.cjk_style)
             args.svg_text_mode = style.get("svg_text_mode", args.svg_text_mode)
+            args.print_width_mm = style.get("print_width_mm", args.print_width_mm)
+        if not 0.5 <= args.font_scale <= 3:
+            raise UserError("E_OPTION", "font-scale 取 0.5 至 3。")
+        if args.print_width_mm <= 0:
+            raise UserError("E_OPTION", "print-width-mm 须为正数（版芯宽度，如 150）。")
         if args.palette:
-            custom = tuple(c.strip() for c in args.palette.split(",") if c.strip())
+            raw = args.palette
+            if isinstance(raw, (list, tuple)):
+                custom = tuple(str(c).strip() for c in raw if str(c).strip())
+            else:
+                raw = str(raw).strip()
+                if raw.startswith("["):
+                    try:
+                        custom = tuple(str(c).strip() for c in json.loads(raw) if str(c).strip())
+                    except ValueError:
+                        raise UserError("E_OPTION", "palette 数组格式有误，应为字符串数组。")
+                else:
+                    custom = tuple(c.strip() for c in raw.split(",") if c.strip())
             if len(custom) < 2:
-                raise UserError("E_OPTION", "--palette 至少需要 2 个颜色。")
+                raise UserError("E_OPTION", "palette 至少需要 2 个颜色，请用逗号分隔十六进制色值。")
+            bad = [c for c in custom if not re.fullmatch(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})", c)]
+            if bad:
+                raise UserError("E_OPTION", f"颜色须为 #RGB 或 #RRGGBB，问题值：{bad[0]}")
             global GRAYS
             GRAYS = custom
     except UserError as exc:
@@ -558,18 +683,12 @@ def main():
         summary, labels, groups, values = summarize(rows, args)
         copy = caption(args, title, unit, summary)
         plt = plotting(args.svg_text_mode)
-        if args.font_scale and args.font_scale != 1.0:
-            for key in ("font.size", "axes.labelsize", "axes.titlesize",
-                        "xtick.labelsize", "ytick.labelsize"):
-                base = plt.rcParams[key]
-                if isinstance(base, (int, float)):
-                    plt.rcParams[key] = round(base * args.font_scale, 1)
-            legend_base = plt.rcParams["legend.fontsize"]
-            if isinstance(legend_base, (int, float)):
-                plt.rcParams["legend.fontsize"] = round(legend_base * args.font_scale, 1)
         fig = draw_chart(plt, args, summary, labels, groups, values, title, unit)
+        apply_font_scale(fig, args.font_scale)
+        fit_to_print_width(fig, args.print_width_mm)
         try:
             summary["fonts"] = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
+            summary["print_size"] = print_size_report(fig, args.print_width_mm)
             summary["theme"] = args.theme
             summary["cjk_style"] = args.cjk_style
             summary["palette"] = list(GRAYS)
@@ -578,7 +697,7 @@ def main():
             summary["input_measure"] = "row_count" if args.count_rows else "value_column"
             with output_directory(args.out_dir, checked) as destination:
                 export(fig, destination, "chart")
-                text_audit(fig, destination)
+                text_audit(fig, destination, "chart", args.svg_text_mode)
                 (destination / "caption.md").write_text(copy, encoding="utf-8")
                 (destination / "stats_summary.json").write_text(
                     json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")

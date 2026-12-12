@@ -7,8 +7,9 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from render_empirical_chart import (CJK_STYLE_PRESETS, INK, export, fonts, label,
-                                    output_directory, plotting, text_audit)
+from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, export,
+                                     fit_to_print_width, fonts, label, output_directory, plotting,
+                                     print_size_report, text_audit)
 from validate_and_mask import UserError, local_path, read_data, run_logged
 
 
@@ -93,33 +94,43 @@ def parse(raw):
 
 
 def wrap_node(text):
-    return "\n".join(text[index:index + 11] for index in range(0, len(text), 11))
+    chars = max(5, round(11 / max(0.6, G)))
+    return "\n".join(text[index:index + chars] for index in range(0, len(text), chars))
+
+
+def U(value):
+    """版宽自适应：把设计尺寸按目标印刷版宽等比放大，使节点框与文字的
+    物理比例保持不变（否则缩小画布会让文字溢出一个本来合身的框）。"""
+    return value * G
+
+
+G = 1.0
 
 
 def draw(plt, mode, sections, nodes, edges):
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
-    height = 1.55 * len(sections) + 0.18
+    height = U(1.55) * len(sections) + U(0.18)
     fig, ax = plt.subplots(figsize=(8.5, height))
     fig.subplots_adjust(left=0.012, right=0.99, top=0.985, bottom=0.025)
     if mode == "governance":
-        fig.set_size_inches(max(8.5, 2.9 * len(sections)), max(4.1, 1.55 * 3))
+        fig.set_size_inches(max(8.5, 2.9 * len(sections)), max(4.1, U(1.55) * 3))
     ax.set(xlim=(0, 10), ylim=(height, 0))
     ax.axis("off")
     positions = {}
     texts = []
     for row, (section, title) in enumerate(sections.items()):
-        top = row * 1.55 + 0.25
-        ax.add_patch(Rectangle((0.12, top), 8.98, 0.96, facecolor="#f4f3ef",
+        top = row * U(1.55) + U(0.25)
+        ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96), facecolor="#f4f3ef",
                                edgecolor="#d5d3cc", linewidth=0.65))
-        ax.text(0.35, top + 0.48, wrap_node(title), ha="left", va="center", fontsize=9)
+        ax.text(U(0.35), top + U(0.48), wrap_node(title), ha="left", va="center", fontsize=9)
         section_nodes = [token for token, data in nodes.items() if data[0] == section]
         for column, token in enumerate(section_nodes):
-            x = 2.92 + column * 2.10 + (3 - len(section_nodes)) * 1.05
-            y = top + 0.48
+            x = U(2.92) + column * U(2.10) + U(3 - len(section_nodes)) * U(1.05)
+            y = top + U(0.48)
             positions[token] = (x, y, row)
-            ax.add_patch(Rectangle((x - 0.90, y - 0.36), 1.80, 0.72, facecolor="white",
+            ax.add_patch(Rectangle((x - U(0.90), y - U(0.36)), U(1.80), U(0.72), facecolor="white",
                                    edgecolor=INK, linewidth=0.83, zorder=3))
             texts.append(ax.text(x, y, wrap_node(nodes[token][1]), ha="center", va="center",
                                  fontsize=9.5, zorder=4, linespacing=1.06))
@@ -135,28 +146,28 @@ def draw(plt, mode, sections, nodes, edges):
     for index, ((start, end, edge_label), (source_port, target_port)) in enumerate(zip(edges, ports)):
         sx, sy, row_s = positions[start]
         tx, ty, row_t = positions[end]
-        sx += 1.25 * ((used[source_port] + 1) / (active[source_port] + 1) - 0.5)
-        tx += 1.25 * ((used[target_port] + 1) / (active[target_port] + 1) - 0.5)
+        sx += U(1.25) * ((used[source_port] + 1) / (active[source_port] + 1) - 0.5)
+        tx += U(1.25) * ((used[target_port] + 1) / (active[target_port] + 1) - 0.5)
         used[source_port] += 1
         used[target_port] += 1
-        offset = 0.43 + 0.30 * (index + 1) / (len(edges) + 1)
+        offset = U(0.43) + U(0.30) * (index + 1) / (len(edges) + 1)
         direction, end_direction = source_port[1], target_port[1]
-        start_point = (sx, sy + direction * 0.36)
-        end_point = (tx, ty + end_direction * 0.36)
+        start_point = (sx, sy + direction * U(0.36))
+        end_point = (tx, ty + end_direction * U(0.36))
         gap_a = sy + direction * offset
         gap_b = ty + end_direction * offset
         if abs(row_t - row_s) <= 1:
             points = [start_point, (sx, gap_a), (tx, gap_a), end_point]
         else:
-            rail = 9.20 + 0.64 * (index + 1) / (len(edges) + 1)
+            rail = U(9.20) + U(0.64) * (index + 1) / (len(edges) + 1)
             points = [start_point, (sx, gap_a), (rail, gap_a), (rail, gap_b), (tx, gap_b), end_point]
         shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle="-|>", mutation_scale=8,
                                      linewidth=0.82, color=INK, zorder=2))
         if edge_label:
             before, after = (points[1], points[2]) if abs(row_t - row_s) <= 1 else (points[-3], points[-2])
-            wide = abs(before[0] - after[0]) > 0.5
-            x = (before[0] + after[0]) / 2 if wide else before[0] + 0.12
+            wide = abs(before[0] - after[0]) > U(0.5)
+            x = (before[0] + after[0]) / 2 if wide else before[0] + U(0.12)
             edge_texts.append(ax.text(x, before[1], edge_label, ha="center" if wide else "left",
                                       va="center", fontsize=8, zorder=5,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 1}))
@@ -167,29 +178,30 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
-    width = 2.04 + 2.56 * len(phases) + 0.33
-    height = 0.98 + 1.42 * len(sections) + 0.21
+    width = U(2.04) + U(2.56) * len(phases) + U(0.33)
+    height = U(0.98) + U(1.42) * len(sections) + U(0.21)
     fig, ax = plt.subplots(figsize=(width, height))
     fig.subplots_adjust(left=0.016, right=0.984, top=0.97, bottom=0.03)
     ax.set(xlim=(0, width), ylim=(height, 0))
     ax.axis("off")
-    columns = {phase: 3.32 + 2.56 * i for i, phase in enumerate(phases)}
-    rows = {role: 1.68 + 1.42 * i for i, role in enumerate(sections)}
-    ax.add_patch(Rectangle((0.10, 0.14), width - 0.30, 0.62, facecolor="#deddd6", edgecolor="none"))
-    ax.text(0.24, 0.46, "实施主体", ha="left", va="center", fontsize=9)
+    columns = {phase: U(3.32) + U(2.56) * i for i, phase in enumerate(phases)}
+    rows = {role: U(1.68) + U(1.42) * i for i, role in enumerate(sections)}
+    ax.add_patch(Rectangle((U(0.10), U(0.14)), width - U(0.30), U(0.62),
+                           facecolor="#deddd6", edgecolor="none"))
+    ax.text(U(0.24), U(0.46), "实施主体", ha="left", va="center", fontsize=9)
     for phase, x in columns.items():
-        ax.text(x, 0.46, wrap_node(phases[phase]), ha="center", va="center", fontsize=9)
-        ax.plot((x - 1.28, x - 1.28), (0.84, height - 0.17),
+        ax.text(x, U(0.46), wrap_node(phases[phase]), ha="center", va="center", fontsize=9)
+        ax.plot((x - U(1.28), x - U(1.28)), (U(0.84), height - U(0.17)),
                 linestyle=":", color="#c5c3bc", linewidth=0.65, zorder=1)
     for role, y in rows.items():
-        ax.add_patch(Rectangle((0.10, y - 0.59), width - 0.30, 1.18,
+        ax.add_patch(Rectangle((U(0.10), y - U(0.59)), width - U(0.30), U(1.18),
                                facecolor="#f5f4f0", edgecolor="none", zorder=0))
-        ax.text(0.24, y, wrap_node(sections[role]), ha="left", va="center", fontsize=9)
+        ax.text(U(0.24), y, wrap_node(sections[role]), ha="left", va="center", fontsize=9)
     positions, texts, edge_texts = {}, [], []
     for node, (role, text) in nodes.items():
         x, y = columns[placement[node]], rows[role]
         positions[node] = x, y
-        ax.add_patch(Rectangle((x - 0.90, y - 0.37), 1.80, 0.74, zorder=3,
+        ax.add_patch(Rectangle((x - U(0.90), y - U(0.37)), U(1.80), U(0.74), zorder=3,
                                facecolor="white", edgecolor=INK, linewidth=0.78))
         texts.append(ax.text(x, y, wrap_node(text), ha="center", va="center", fontsize=9.5, zorder=4))
     for index, (start, end, text) in enumerate(edges):
@@ -197,25 +209,25 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
         tx, ty = positions[end]
         back = tx < sx
         direction = -1 if back else 1
-        source = (sx + direction * 0.90, sy)
-        target = (tx - direction * 0.90, ty)
-        lead = (sx + direction * 1.16, sy)
-        approach = (tx - direction * 1.16, ty)
+        source = (sx + direction * U(0.90), sy)
+        target = (tx - direction * U(0.90), ty)
+        lead = (sx + direction * U(1.16), sy)
+        approach = (tx - direction * U(1.16), ty)
         if tx == sx:
-            target, approach = (tx + 0.90, ty), (tx + 1.16, ty)
-        if abs(tx - sx) < 2.60:
+            target, approach = (tx + U(0.90), ty), (tx + U(1.16), ty)
+        if abs(tx - sx) < U(2.60):
             points = [source, lead, (lead[0], ty), target]
             if sy == ty:
                 points = [source, target]
         else:
-            rail = sy - 0.58 - 0.03 * (index % 4)
+            rail = sy - U(0.58) - U(0.03) * (index % 4)
             points = [source, lead, (lead[0], rail), (approach[0], rail), approach, target]
         shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle="-|>", mutation_scale=8, color=INK,
                                      linewidth=0.86, linestyle="--" if back else "-", zorder=2))
         if text:
             if sy == ty and len(points) == 2:
-                x, y = (sx + tx) / 2, sy - 0.14
+                x, y = (sx + tx) / 2, sy - U(0.14)
             elif len(points) == 4:
                 x, y = lead[0], (sy + ty) / 2
             else:
@@ -234,8 +246,10 @@ def main():
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti/fangsong/kaiti/auto；数字西文固定 Times New Roman")
-    parser.add_argument("--font-scale", type=float, default=1.0)
-    parser.add_argument("--style-file", help="样式 JSON（cjk_style/font_scale/svg_text_mode）")
+    parser.add_argument("--font-scale", type=float, default=1.0, help="整幅等比缩放系数（画布与字号同步）")
+    parser.add_argument("--print-width-mm", dest="print_width_mm", type=float, default=150.0,
+                        help="目标印刷版宽，用于换算有效字号，默认 150mm")
+    parser.add_argument("--style-file", help="样式 JSON（cjk_style/font_scale/print_width_mm/svg_text_mode）")
     parser.add_argument("--svg-text-mode", choices=("none", "path"), default="none")
     try:
         args = parser.parse_args()
@@ -243,9 +257,14 @@ def main():
             style = json.loads(Path(args.style_file).read_text(encoding="utf-8"))
             args.cjk_style = style.get("cjk_style", args.cjk_style)
             args.font_scale = style.get("font_scale", args.font_scale)
+            args.print_width_mm = style.get("print_width_mm", args.print_width_mm)
             args.svg_text_mode = style.get("svg_text_mode", args.svg_text_mode)
+        if not 0.5 <= args.font_scale <= 3:
+            raise UserError("E_OPTION", "font_scale 取 0.5 至 3。")
+        if args.print_width_mm <= 0:
+            raise UserError("E_OPTION", "print_width_mm 须为正数。")
     except (UserError, OSError, ValueError) as exc:
-        print(f"E_OPTION  样式文件读取失败：{exc}", file=sys.stderr)
+        print(f"E_OPTION  样式参数无效：{exc}", file=sys.stderr)
         return 2
 
     def action(checked):
@@ -256,31 +275,47 @@ def main():
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
         plt = plotting(args.svg_text_mode)
-        if args.font_scale and args.font_scale != 1.0:
-            for key in ("font.size",):
-                plt.rcParams[key] = round(plt.rcParams[key] * args.font_scale, 1)
         if mode == "swimlane":
             fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
         else:
             fig, ax, texts, edge_texts = draw(plt, mode, sections, nodes, edges)
+        apply_font_scale(fig, args.font_scale)
+        fit_to_print_width(fig, args.print_width_mm)
         try:
             details = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             fig.canvas.draw()
             renderer = fig.canvas.get_renderer()
-            origin = ax.transData.transform((0, 0))
-            corner = ax.transData.transform((1.70, 0.65))
-            for item in texts:
-                extent = item.get_window_extent(renderer)
-                if extent.width > corner[0] - origin[0] or extent.height > origin[1] - corner[1]:
-                    raise UserError("E_LAYOUT", "节点文字超出边框，请缩短节点标签或将内容拆为两图。")
-            placed = [anchor.get_window_extent(renderer) for anchor in texts]
-            for item in edge_texts:
-                extent = item.get_window_extent(renderer).expanded(1.08, 1.2)
-                if not all(fig.bbox.contains(*point) for point in extent.get_points()) or any(
-                    extent.overlaps(other) for other in placed
-                ):
-                    raise UserError("E_LAYOUT", "箭头文字相叠或越界，请缩短关系标签或分图。")
-                placed.append(extent)
+
+            def overflow():
+                origin = ax.transData.transform((0, 0))
+                corner = ax.transData.transform((U(1.70), U(0.65)))
+                for item in texts:
+                    extent = item.get_window_extent(renderer)
+                    if extent.width > corner[0] - origin[0] or extent.height > origin[1] - corner[1]:
+                        return True
+                placed = [anchor.get_window_extent(renderer) for anchor in texts]
+                for item in edge_texts:
+                    extent = item.get_window_extent(renderer).expanded(1.08, 1.2)
+                    if not all(fig.bbox.contains(*point) for point in extent.get_points()) or any(
+                        extent.overlaps(other) for other in placed
+                    ):
+                        return True
+                    placed.append(extent)
+                return False
+
+            # 版宽确定后，文字与框的比例即被锁定：逐级收缩直到不溢出，
+            # 最终字号即印刷有效字号，如实写入摘要。
+            shrink = 1.0
+            while overflow() and shrink > 0.62:
+                shrink = round(shrink * 0.94, 3)
+                apply_font_scale(fig, shrink)
+                fig.canvas.draw()
+                renderer = fig.canvas.get_renderer()
+            fitted = round(args.font_scale * shrink, 2)
+            if overflow():
+                raise UserError("E_LAYOUT",
+                                f"在 {args.print_width_mm:g}mm 版宽下仍溢出：请缩短节点或关系标签、"
+                                "减少节点数量，或拆分为两图。")
             prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
             description = description or (
                 "本图按所列层次展示审查节点及其适用顺序。"
@@ -288,11 +323,19 @@ def main():
             )
             with output_directory(args.out_dir, checked) as destination:
                 export(fig, destination, "framework", png=not args.svg_only)
-                text_audit(fig, destination)
+                text_audit(fig, destination, "framework", args.svg_text_mode)
                 (destination / "caption.md").write_text(
                     f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
-                manifest = {"chart_type": "framework_" + mode, "fonts": details,
+                size_report = print_size_report(fig, args.print_width_mm)
+            if not size_report["meets_9pt_at_target"]:
+                size_report["note"] = (
+                    f"当前 {args.print_width_mm:g}mm 版宽下有效字号仅 "
+                    f"{size_report['min_font_pt_at_target']}pt，低于 9pt 阅读下限。"
+                    "建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。")
+            manifest = {"chart_type": "framework_" + mode, "fonts": details,
                         "cjk_style": args.cjk_style, "font_scale": args.font_scale,
+                        "font_scale_applied": fitted,
+                        "print_size": size_report,
                         "svg_text_mode": args.svg_text_mode,
                             "nodes": len(nodes), "edges": len(edges), "description": description,
                             "relations": [{"from": start, "to": end, **({"label": relation} if relation else {})}
