@@ -20,6 +20,7 @@ from pathlib import Path
 import shutil
 
 DATA_TEMPLATES = [
+    ("auto", "自动推荐（按列类型与数据形态判断）"),
     ("trend_line", "趋势折线（年度变化）"),
     ("stacked_bar", "堆叠柱（构成占比）"),
     ("grouped_bar", "分组柱（跨组比较）"),
@@ -204,8 +205,10 @@ function command() {
     return `python scripts/render_framework_svg.py chart.json${common}`;
   }
   const t = el("template").value;
-  let cmd = `python scripts/render_empirical_chart.py ${el("dataFile").value || "数据表.csv"}` +
-    ` --chart-type ${t} --title "${el("title").value || "〔待填图题〕"}"`;
+  let cmd = `python scripts/render_empirical_chart.py ${el("dataFile").value || "数据表.csv"}`;
+  if (t === "auto") cmd += " --auto";
+  else cmd += ` --chart-type ${t}`;
+  cmd += ` --title "${el("title").value || "〔待填图题〕"}"`;
   if (t !== "table") cmd += ` --x-col ${el("xCol").value}`;
   else cmd += ` --x-col ${el("xCol").value} --group-col ${el("gCol").value}`;
   if (t !== "table" && t !== "heatmap") cmd += ` --y-col ${el("yCol").value}`;

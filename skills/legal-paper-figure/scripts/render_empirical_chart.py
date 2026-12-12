@@ -854,14 +854,16 @@ def main():
     global GRAYS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input")
-    parser.add_argument("--chart-type", required=True, choices=TEMPLATES)
-    parser.add_argument("--title", required=True)
-    parser.add_argument("--x-col", required=True)
-    measure = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--auto", action="store_true",
+                        help="全自动：按列类型与数据形态推断图型与列位，标题/来源用占位符，用户事后替换")
+    parser.add_argument("--chart-type", choices=TEMPLATES)
+    parser.add_argument("--title", help="图题；--auto 时可用占位符，事后替换")
+    parser.add_argument("--x-col", help="横轴列；--auto 时自动推断")
+    measure = parser.add_mutually_exclusive_group(required=False)
     measure.add_argument("--y-col")
     measure.add_argument("--count-rows", action="store_true", help="每行计为一个已去重的观察单位")
     parser.add_argument("--group-col")
-    parser.add_argument("--unit", required=True, help="纵轴标签，注明统计单位")
+    parser.add_argument("--unit", help="纵轴标签，注明统计单位；缺省为“件”")
     parser.add_argument("--percent", action="store_true")
     parser.add_argument("--theme", choices=("grayscale_print", "academic_color"), default="grayscale_print")
     parser.add_argument("--grayscale-print", dest="theme", action="store_const", const="grayscale_print")
@@ -887,7 +889,7 @@ def main():
     parser.add_argument("--focus-x", dest="focus_x", help="图注关注的横轴取值，如 2024")
     parser.add_argument("--period")
     parser.add_argument("--scope")
-    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--out-dir", default="out/自动配图", help="输出目录，默认 out/自动配图")
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti 宋体 / fangsong 仿宋 / kaiti 楷体 / auto；数字西文固定 Times New Roman")
@@ -948,8 +950,69 @@ def main():
     def action(checked):
         FLAGS["show_totals"] = bool(args.show_totals)
         _, headers, rows = read_data(args.input)
+
+        if not args.auto:
+            missing = [name for name, value in
+                       (("--chart-type", args.chart_type), ("--title", args.title),
+                        ("--x-col", args.x_col), ("--unit", args.unit))
+                       if not value]
+            if not args.y_col and not args.count_rows:
+                missing.append("--y-col 或 --count-rows")
+            if missing:
+                raise UserError("E_FIELDS",
+                                "非自动模式需要：" + "、".join(missing) + "。"
+                                "想省去这些参数请加 --auto。")
+
+        if args.auto and not args.chart_type:
+            # 自动配图：按样例值分类列，并探测年份是否重复出现（多系列长表）
+            def is_num(value):
+                try:
+                    float(str(value).replace(",", ""))
+                    return True
+                except ValueError:
+                    return False
+            numeric_cols, category_cols = [], []
+            for name in headers:
+                column = [row.get(name, "") for row in rows]
+                hits = sum(is_num(v) for v in column)
+                (numeric_cols if column and hits >= max(1, len(column) * 0.8)
+                 else category_cols).append(name)
+            year_col = next((c for c in numeric_cols + category_cols
+                             if c in {"年份", "年度", "日期"}), None)
+            if year_col:
+                values = [row.get(year_col, "") for row in rows]
+                repeated = len(values) != len(set(values))
+                if repeated:
+                    args.chart_type = "stacked_bar" if len(category_cols) == 1 else "grouped_bar"
+                else:
+                    args.chart_type = "trend_line"
+            elif len(category_cols) >= 2:
+                args.chart_type = "stacked_bar"
+            elif numeric_cols and category_cols:
+                args.chart_type = "grouped_bar"
+            else:
+                args.chart_type = "table"
+            args.x_col = args.x_col or year_col or (category_cols[0] if category_cols
+                                                    else (numeric_cols[0] if numeric_cols else headers[0]))
+            args.y_col = args.y_col or next((c for c in numeric_cols if c != args.x_col),
+                                            headers[-1] if len(headers) > 1 else headers[0])
+            if not args.group_col and category_cols:
+                args.group_col = next((c for c in category_cols if c != args.x_col), "")
+            if not args.title:
+                args.title = "自动配图（请替换图题）"
+            if not args.source:
+                args.source = "【待补数据出处】"
+            if not args.unit:
+                args.unit = "件"
         checked([dict.fromkeys(headers or ()), rows, args.title, args.unit,
                  args.source, args.period, args.scope, args.x_col, args.y_col, args.group_col])
+        if not args.unit:
+            args.unit = "件"
+        import os as _os
+        if _os.environ.get("LPF_DEBUG"):
+            print("DEBUG auto=", args.auto, "title=", repr(args.title),
+                  "unit=", repr(args.unit), "x=", repr(args.x_col),
+                  "y=", repr(args.y_col), "g=", repr(args.group_col), file=sys.stderr)
         title, unit = label(args.title, 64), label(args.unit, 30)
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
