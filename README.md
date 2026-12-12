@@ -16,13 +16,13 @@
 
 ## 能力
 
-**实证统计图**（`scripts/render_empirical_chart.py`）：`trend_line` 趋势折线、`stacked_bar` 堆叠柱、`grouped_bar` 分组柱、`box_plot` 箱线、`sankey_flow` 桑基流转、`heatmap` 灰度热力、`pie` 饼环。
+**实证统计图**（`scripts/render_empirical_chart.py`）：`trend_line` 趋势折线、`stacked_bar` 堆叠柱、`grouped_bar` 分组柱、`box_plot` 箱线、`sankey_flow` 桑基流转、`heatmap` 灰度热力、`pie` 饼图（单维构成，≤6 类）。
 
 **框架与流程图**（`scripts/render_framework_svg.py`）：`layered` 分层审查路径、`governance` 多主体治理架构、`swimlane` 角色×阶段泳道图。
 
 **输入端接口**：接受论文草稿/段落、脱敏 CSV/TSV、结构 JSON，也接受自然语言、bullet points 或一张成熟样图作样板（仅提取样式特征，不读取样图数据）。
 
-**输出端**：可编辑分层 SVG + 300 DPI PNG 终稿 + `caption.md`（图题/来源注/正文描述）+ `stats_summary.json`（数值审计）+ `text_audit.json`（图内文字逐条校对清单，防错字）。
+**输出端**：可编辑分层 SVG + 300 DPI PNG 终稿 + `caption.md`（图题/来源注/正文描述）+ `stats_summary.json` / `framework_summary.json`（数值、字体绑定与印刷有效字号审计）+ `text_audit.json`（图内文字逐条校对清单，含出现次数与位置）。
 
 ## 快速开始
 
@@ -49,13 +49,29 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 
 ```bash
 --cjk-style songti|fangsong|kaiti|auto   # 中文风格；数字西文固定 Times New Roman
---palette "#1f1f1f,#595959,#999999"      # 整体换色，SVG/PNG 同步
---font-scale 1.15                        # 全局字号缩放
---style-file style.json                  # 同一论文多图统一风格
+--palette "#1f1f1f,#595959,#999999"      # 整体换色，SVG/PNG 同步（也支持 style.json 里写数组）
+--print-width-mm 150                     # 先定目标版芯宽，再让字号适配它（默认 150mm）
+--font-scale 1.15                        # 图内文字相对放大（0.5–3）
+--focus 全部支持 --focus-x 2024           # 让图注回答你关心的问题，而不是默认取最大值
+--show-values / --show-median            # 柱顶读数、箱线中位数
+--legend-steps / --show-totals           # 热力图分档图例、桑基节点合计
+--style-file style.json                  # 同一论文多图统一风格（可含以上全部键）
 --svg-text-mode none|path                # 真文字可编辑 / 字形轮廓归档
 ```
 
 单元素微调：直接在 Word（2016+ 可插入 SVG）、Illustrator 或 Inkscape 中打开 SVG，节点与图层均为独立可编辑对象。数值与口径变更请改数据或参数后复渲染，不要手改图内数字。
+
+## 印刷有效字号（重要）
+
+有效字号 = 图内字号 ×（目标版芯宽 ÷ 画布宽），这是物理约束，**整体放大画布并不会让印出来的字变大**。因此正确顺序是：
+
+1. 先按目标版芯出图：`--print-width-mm 150`（单栏）或 `170`（通栏）；
+2. 看输出摘要里的 `print_size.min_font_pt_at_target` 与 `meets_9pt_at_target`；
+3. 达不到 9pt 时的有效手段：缩短类别标签 → 减少系列或节点数量 → 拆图。
+
+脚本会在给定版宽下自动逐级收缩文字直到不溢出版面，并把实际生效倍数写入 `font_scale_applied`——**不会假装放大成功**。若仍低于 9pt，会在 `print_size.note` 中给出具体处置建议。
+
+`text_audit.json` 说明：`all_text` 是按图面片段回溯合并后的原始文字（含出现次数与相对位置），`svg_fragments` 是 SVG 中逐行显示的文字，未画出的候选刻度不会混入清单。
 
 ## 目录结构
 
@@ -94,4 +110,4 @@ examples/                         # 脱敏合成示例数据（非真实案件�
 
 第三方依赖（Python、matplotlib）各自适用其原始许可，本条款不予改变。本仓库不包含任何期刊原文图片、论文全文或字体文件。
 
-如需超出上述范围的授权，请通过仓库主页公开的联系方式事先取得书面许可。
+如需超出上述范围的授权（商业使用、参赛征文、二次发布或打包分发等），请**先通过本仓库的 [Issues](../../issues) 提出书面申请**，或在双方同意的情况下经 GitHub 私信联系作者；取得书面许可前请勿进行上述行为。申请时请说明用途、范围与期限。
