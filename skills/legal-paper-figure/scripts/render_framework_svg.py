@@ -387,6 +387,8 @@ def main():
                         help="额外输出按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
     parser.add_argument("--min-font-pt", dest="min_font_pt", type=float, default=9.0,
                         help="印刷有效字号下限，低于该值的文字先抬升再检查溢出；填 0 关闭")
+    parser.add_argument("--text-overrides", dest="text_overrides", default=None,
+                        help="文字替换映射 JSON（键=图内现有文字，值=替换文字）；应用情况记录进摘要")
     parser.add_argument("--emit-preset", choices=tuple(PRESETS), default=None,
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--allow-latin-fallback", action="store_true")

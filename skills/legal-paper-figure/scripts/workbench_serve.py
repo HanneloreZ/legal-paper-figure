@@ -1,21 +1,25 @@
-"""本地一键出图工作台（零第三方依赖，仅监听 127.0.0.1）。
+"""本地一键出图工作台（Gemini Canvas 式：吸附工具栏 + 中央图纸 + 底部规格栏）。
 
 用法：
     python scripts/workbench_serve.py --root . --port 8765
-然后浏览器打开 http://127.0.0.1:8765
+浏览器打开 http://127.0.0.1:8765
 
-设计取向：默认**不要求用户配置任何参数**。页面只做三件事——
-指定数据文件、选图型（或留空由脚本按列类型推荐）、填图题，点「生成」。
-渲染由本服务调用同目录下的 Python 脚本完成，页面只回显结果图与核对结论；
-其余参数收在「高级」抽屉里，默认折叠，且全部有可用默认值。
+页面结构与交互范式对齐外部工作台：吸附式工具栏（图型/字号/色阶/虚线域/
+155mm 实寸自检/重置 + JSON/导出）+ 中央纯白图纸 + 底部学术规格栏 +
+单击图中文字原地改词。
 
-安全边界：只监听 127.0.0.1；所有读写限制在 --root 之内；不联网、不上传数据。
+与外部工作台的区别：中央图纸由本技能的 Python 脚本确定性渲染（真文字 SVG
+内嵌），页面不含任何绘图代码；单击改词以 JSON 映射落盘并触发 Python 复渲染，
+PNG/SVG/审计文件始终一致。
+
+安全边界：仅监听 127.0.0.1；读写限制在 --root 之内；不联网、不上传数据。
 """
 import argparse
 import csv
 import json
 import subprocess
 import sys
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,18 +27,20 @@ from urllib.parse import parse_qs, quote, urlparse
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = Path.cwd()
-LAST = None
-import time as _time
+LAST = None          # 最近一次渲染状态
+LAST_CMD = None      # 最近一次渲染命令（改词复渲染用）
+LAST_OVERRIDES = None
+PARAMS = {}
 
 DATA_TEMPLATES = [
-    ("auto", "自动推荐（按列类型判断）"),
+    ("auto", "自动推荐"),
     ("trend_line", "趋势折线"),
     ("stacked_bar", "堆叠柱（构成）"),
     ("grouped_bar", "分组柱（比较）"),
-    ("heatmap", "灰度热力（交叉分布）"),
-    ("table", "对照表（精确读数）"),
+    ("heatmap", "灰度热力（交叉）"),
+    ("table", "对照表（读数）"),
     ("pie", "饼图（单维构成）"),
-    ("box_plot", "箱线（分布离散度）"),
+    ("box_plot", "箱线（分布）"),
     ("sankey_flow", "桑基（流转）"),
 ]
 FRAMEWORK_TEMPLATES = [
@@ -44,49 +50,282 @@ FRAMEWORK_TEMPLATES = [
     ("quadrant", "四象限类型矩阵"),
 ]
 
-PAGE = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+PAGE = '''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>法学配图 · 当前成品</title><style>
-body{margin:0;background:#1b1f24;color:#e8e6e1;font-family:"PingFang SC","Microsoft YaHei",sans-serif;
- font-size:14px;line-height:1.5;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.wrap{max-width:960px;width:100%;padding:28px}
-h1{font-size:16px;margin:0 0 4px;color:#e8e6e1}
-.sub{font-size:12px;color:#7d848d;margin-bottom:18px}
-img{width:100%;border-radius:8px;background:#fdfdfc;display:block}
-.none{background:#22272e;border-radius:8px;padding:40px;text-align:center;color:#7d848d}
-.btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
-a.b{padding:8px 14px;background:#2a3037;color:#e8e6e1;border-radius:7px;text-decoration:none;font-size:13px}
-.cap{font-size:13px;background:#22272e;border-radius:8px;padding:14px;margin-top:16px;white-space:pre-wrap;color:#c9d1d9}
-.chk{margin-top:14px;font-size:12.5px}
-.chk div{padding:4px 0}
-.pill{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:4px;margin-right:8px}
-.pok{background:#1f3d2b;color:#57d9a3}.pno{background:#4a2a22;color:#f0883e}
-.pend{background:#3d341f;color:#d4a72c}
-</style></head><body><div class="wrap">
-<h1>当前成品</h1>
-<div class="sub">编辑请回到与助手的对话；本页面只展示与下载最近一次渲染结果。</div>
-<div id="stage" class="none">尚未渲染。回到对话里描述你的需求即可。</div>
-<div class="cap" id="cap" style="display:none"></div>
-<div class="chk" id="chk"></div>
-<div class="btns" id="btns" style="display:none">
- <a class="b" id="dlPng" download>下载 PNG</a><a class="b" id="dlSvg" download>下载可编辑 SVG</a>
- <a class="b" id="dlCap" download>下载图注</a>
-</div>
-</div>
+<title>科研制图精修工作台</title><style>
+:root{
+ --bg-canvas-surround:#F5F4F0; --bg-header:#FAF9F6;
+ --ink-primary:#1C1E21; --ink-muted:#5C626B;
+ --border-hairline:rgba(0,0,0,0.06); --border-control:rgba(28,30,33,0.16);
+ --font-fangsong:"Times New Roman","FangSong","STFangsong","FangSong_GB2312","仿宋","Songti SC",serif;
+ --font-ui:"Times New Roman","FangSong","STFangsong","仿宋",serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#F6F5F2;color:var(--ink-primary);
+ font-family:var(--font-ui);-webkit-font-smoothing:antialiased;min-height:100vh;
+ display:flex;flex-direction:column}
+.sci-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;font-size:12.5px;
+ font-weight:500;line-height:1.35;color:var(--ink-primary);background:#fff;
+ border:1px solid var(--border-control);border-radius:4px;cursor:pointer;white-space:nowrap}
+.sci-btn:hover{background:#F4F5F6;border-color:rgba(28,30,33,0.36)}
+.sci-btn.is-primary{background:#1B1F24;border-color:#1B1F24;color:#fff}
+.sci-btn.is-primary:hover{background:#2D333B}
+.sci-btn.is-active{background:#E5E7EB;border-color:#1B1F24;font-weight:600}
+.sci-select{padding:5px 25px 5px 9px;font-size:12.5px;font-weight:500;color:var(--ink-primary);
+ background:#fff;border:1px solid var(--border-control);border-radius:4px;appearance:none;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231C1E21' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 7px center;cursor:pointer}
+.sci-btn:focus-visible,.sci-select:focus-visible{outline:2px solid #1B1F24;outline-offset:2px}
+header{background:var(--bg-header);border-bottom:1px solid var(--border-hairline);
+ position:sticky;top:0;z-index:20;width:100%}
+.hbar{max-width:1220px;margin:0 auto;padding:8px 16px;display:flex;flex-wrap:wrap;
+ align-items:center;justify-content:space-between;gap:6px}
+.hleft,.hright{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.hleft .title{font-size:12px;font-weight:600;color:#1C1E21;margin-right:4px}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ padding:20px 16px}
+#canvas-stage{width:100%;max-width:1080px}
+#canvas-stage.mode-155mm{width:155mm;max-width:100%}
+#svg-host svg{display:block;width:100%;height:auto;background:#fff;
+ border:1px solid var(--border-hairline)}
+#svg-host svg text{cursor:text}
+#svg-host svg text:hover{opacity:.6}
+#ruler-155mm{display:none}
+#ruler-155mm.on{display:flex;width:155mm;max-width:100%;margin-top:10px;
+ justify-content:space-between;font-size:12px;color:#5C626B;
+ border-top:1px solid rgba(0,0,0,.25);padding-top:4px}
+footer{background:var(--bg-header);border-top:1px solid var(--border-hairline);
+ padding:8px 16px;font-size:12px;color:#5C626B;width:100%}
+.fbar{max-width:1220px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;
+ justify-content:space-between}
+.fbar strong{color:#1C1E21;font-weight:600}
+#status{font-size:12.5px;min-height:18px;margin-top:8px}
+#status.bad{color:#a33}#status.good{color:#256d34}
+#popover{position:fixed;z-index:60;display:none;gap:6px;padding:6px;background:#fff;
+ border:1px solid rgba(28,30,33,.22);border-radius:5px;box-shadow:0 10px 26px rgba(0,0,0,.18)}
+#popover input{padding:4px 7px;font:inherit;font-size:12.5px;border:1px solid var(--border-control);
+ border-radius:4px;width:190px}
+.chk{margin-top:10px;font-size:12.5px;max-width:1080px;width:100%}
+.chk div{padding:4px 0;display:flex;gap:8px;align-items:flex-start}
+.cap{background:#fff;border:1px solid var(--border-hairline);padding:12px;margin-top:10px;
+ font-size:12.5px;white-space:pre-wrap;max-width:1080px;width:100%}
+.modal{position:fixed;inset:0;background:rgba(28,30,33,.42);display:none;z-index:80;
+ align-items:center;justify-content:center}
+.modal .box{background:#fff;border-radius:8px;width:min(720px,92vw);max-height:84vh;
+ display:flex;flex-direction:column;padding:16px}
+.modal textarea{flex:1;min-height:300px;font-family:ui-monospace,Menlo,monospace;font-size:12px;
+ border:1px solid var(--border-control);border-radius:6px;padding:10px;white-space:pre}
+.adv{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.adv .f{margin-bottom:0}
+details{margin-top:14px;max-width:1080px;width:100%}
+summary{font-size:12.5px;color:#5C626B;cursor:pointer}
+label{display:block;font-size:12px;color:#5C626B;margin-bottom:4px}
+select,input{width:100%;padding:7px 9px;border:1px solid var(--border-control);
+ border-radius:4px;font:inherit;font-size:12.5px;color:#1C1E21;background:#fff}
+</style></head><body>
+
+<header><div class="hbar">
+ <div class="hleft">
+  <span class="title">科研制图精修工作台</span>
+  <select id="tpl" class="sci-select" aria-label="切换图型或构型"></select>
+  <select id="fs" class="sci-select" aria-label="字号档位">
+   <option value="1.0">字号：标准</option>
+   <option value="1.15">字号：放大一档</option>
+   <option value="1.3">字号：放大两档</option></select>
+  <select id="ramp" class="sci-select" aria-label="期刊印刷色阶">
+   <option value="cprint" selected>色阶：纯正黑白灰 C刊印刷版</option>
+   <option value="coolink">色阶：低饱和冷墨蓝科研版</option></select>
+  <button id="btn-boundary" class="sci-btn is-active" aria-pressed="true"
+   title="显示或隐藏制度边界外的虚线域分区">外围系统虚线域：显示</button>
+  <button id="btn-155" class="sci-btn" aria-pressed="false"
+   title="缩放至 Word 正文 155mm 物理宽度检验字体清晰度">155 mm Word 实寸自检</button>
+  <button id="btn-reset" class="sci-btn" style="color:#5C626B" title="恢复默认参数">重置默认</button>
+ </div>
+ <div class="hright" role="toolbar" aria-label="导出与JSON">
+  <input id="file" class="sci-select" style="width:230px;padding-left:9px;background-image:none"
+   value="__DEFAULT_DATA__" placeholder="数据文件路径（框架图可留空）">
+  <button id="btn-json" class="sci-btn" title="查看、编辑并提交结构或参数 JSON">JSON 文本 / 编辑</button>
+  <button id="btn-svg" class="sci-btn" title="下载保留真文字节点的可编辑矢量 SVG">下载可编辑 .svg</button>
+  <button id="btn-png" class="sci-btn is-primary" title="以 600 DPI 渲染纯白底 PNG，直接拖入 Word 排版">下载 Word 高清 PNG (600 DPI)</button>
+ </div>
+</div></header>
+
+<main>
+ <div id="canvas-stage"><div id="svg-host"></div></div>
+ <div id="ruler-155mm"><span>0 mm（Word 16开正文左缘）</span>
+  <span>155 mm 实寸缩印检验：字体、纹理与虚实线均应清晰锐利</span><span>155 mm</span></div>
+ <div id="status">正在加载画布…</div>
+ <div class="cap" id="cap"></div>
+ <div class="chk" id="chk"></div>
+</main>
+
+<details><summary>高级设置（都有默认值，一般不用动）</summary>
+ <div class="adv">
+  <div><label>横轴列</label><select id="x"><option value="">自动</option></select></div>
+  <div><label>数值列</label><select id="y"><option value="">自动</option></select></div>
+  <div><label>分组列</label><select id="g"><option value="">自动</option></select></div>
+  <div><label>单位</label><input id="unit" value="件"></div>
+  <div><label>呈现</label><select id="mode"><option value="count">频数</option><option value="pct">占比（仅堆叠柱）</option></select></div>
+  <div><label>方向</label><select id="dir"><option value="v">纵向</option><option value="h">横向（长名称）</option></select></div>
+  <div><label>排序</label><select id="sortx"><option value="none">不排序</option><option value="desc">由大到小</option><option value="asc">由小到大</option></select></div>
+  <div><label>多序列</label><select id="mult"><option value="off">同图多系列</option><option value="on">小多图面板</option></select></div>
+  <div><label>读数标注</label><select id="vals"><option value="off">不标注</option><option value="on">柱顶/条末数值</option></select></div>
+  <div><label>图注关注类别</label><input id="focus" placeholder="留空=最高组合"></div>
+  <div><label>关注取值</label><input id="focusx" placeholder="如 2024"></div>
+  <div><label>图题</label><input id="title" placeholder="留空=自动命名"></div>
+  <div><label>版芯宽</label><select id="w"><option value="150">150mm</option><option value="155">155mm</option><option value="170">170mm</option></select></div>
+  <div><label>位图</label><select id="dpi"><option value="300">300 DPI</option><option value="600">600 DPI</option></select></div>
+  <div><label>中文字体</label><select id="cjk"><option value="songti">宋体</option><option value="fangsong">仿宋</option><option value="kaiti">楷体</option><option value="auto">自动</option></select></div>
+  <div><label>图号</label><input id="fig" placeholder="留空=排版时编号"></div>
+  <div><label>资料来源</label><input id="src" placeholder="作者基于…自制"></div>
+  <div><label>样本区间</label><input id="per" placeholder="2021—2025年"></div>
+  <div><label>纳入口径</label><input id="scp" placeholder="每件仅计一次"></div>
+ </div>
+</details>
+
+<footer><div class="fbar">
+ <div style="display:flex;flex-wrap:wrap;gap:10px">
+  <span>图型：<strong id="mTpl">—</strong></span><span style="opacity:.3">|</span>
+  <span>印刷有效字号：<strong id="mPt">—</strong></span><span style="opacity:.3">|</span>
+  <span>样本量：<strong id="mN">—</strong></span><span style="opacity:.3">|</span>
+  <span>字体：<strong id="mFont">—</strong></span><span style="opacity:.3">|</span>
+  <span>产物目录：<strong id="mDir">—</strong></span>
+ </div>
+ <div id="status-bar" style="color:#1C1E21;font-weight:600"></div>
+</div></footer>
+
+<div id="popover"><input id="popInput"><button class="sci-btn is-primary" id="popSave">改字</button>
+ <button class="sci-btn" id="popCancel">取消</button></div>
+
+<div class="modal" id="jsonModal"><div class="box">
+ <div style="display:flex;justify-content:space-between;align-items:center">
+  <b id="jsonTitle">JSON</b><button class="sci-btn" id="jsonClose">关闭</button></div>
+ <textarea id="jsonText"></textarea>
+ <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end">
+  <button class="sci-btn" id="jsonCopy">复制</button>
+  <button class="sci-btn is-primary" id="jsonApply">应用并重渲染</button></div>
+</div></div>
+
 <script>
-fetch("/api/last").then(r=>r.json()).then(j=>{
- if(!j.ok)return;
- const img=document.getElementById("stage");
- img.className=""; img.innerHTML=`<img src="${j.image}?t=${Date.now()}" alt="成品图">`;
- const cap=document.getElementById("cap");
- cap.textContent=j.caption||""; cap.style.display=j.caption?"block":"none";
- const chk=document.getElementById("chk");
- chk.innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("")
-  +(j.manual||[]).map(m=>`<div><span class="pill pend">人工</span>${m.item}</div>`).join("");
- const b=document.getElementById("btns"); b.style.display="flex";
- document.getElementById("dlPng").href=j.image;
+const DATA=__DATA_T__, FW=__FW_T__;
+const el=id=>document.getElementById(id);
+el("tpl").innerHTML=DATA.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")
+ +FW.map(t=>`<option value="fw:${t[0]}">框架图 · ${t[1]}</option>`).join("");
+function payload(){return {file:el("file").value,tpl:el("tpl").value,
+ title:el("title")?el("title").value:"",x:el("x")?el("x").value:"",y:el("y")?el("y").value:"",
+ g:el("g")?el("g").value:"",unit:el("unit")?el("unit").value:"件",
+ mode:el("mode")?el("mode").value:"count",dir:el("dir")?el("dir").value:"v",
+ sort:el("sortx")?el("sortx").value:"none",
+ mult:el("mult")?el("mult").value:"off",vals:el("vals")?el("vals").value:"off",
+ focus:el("focus")?el("focus").value:"",focusx:el("focusx")?el("focusx").value:"",
+ cjk:el("cjk").value,fs:el("fs").value,ramp:el("ramp").value,w:el("w").value,
+ dpi:el("dpi").value,fig:el("fig")?el("fig").value:"",src:el("src")?el("src").value:"",
+ per:el("per")?el("per").value:"",scp:el("scp")?el("scp").value:"",
+ boundary:el("btn-boundary").classList.contains("is-active")};}
+let timer=null,seq=0,busy=false;
+function schedule(){clearTimeout(timer);timer=setTimeout(gen,600);}
+async function gen(){
+ if(busy)return;busy=true;const mine=++seq;
+ el("status").textContent="渲染中…";el("status").className="";
+ try{
+  const r=await fetch("/api/render",{method:"POST",
+   headers:{"Content-Type":"application/json"},body:JSON.stringify(payload())});
+  if(mine!==seq){busy=false;return;}
+  const j=await r.json();
+  if(!j.ok){el("status").textContent="失败："+j.error;el("status").className="bad";busy=false;return;}
+  el("svg-host").innerHTML=j.svg;
+  bindTextEditing();
+  el("cap").textContent=j.caption||"";el("cap").style.display=j.caption?"block":"none";
+  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("")
+   +(j.manual||[]).map(m=>`<div><span class="pill pend">人工</span>${m.item}</div>`).join("");
+  el("mTpl").textContent=el("tpl").selectedOptions[0].text;
+  el("mPt").textContent=(j.font_pt??"—")+"pt";el("mN").textContent=j.n??"—";
+  el("mFont").textContent=j.font||"—";el("mDir").textContent=j.dir||"—";
+  el("status-bar").textContent=j.meets?"已渲染 · 全部自动项通过":"已渲染 · 存在待处理项";
+  el("status").textContent=j.meets?"完成 — 印刷有效字号 "+j.font_pt+"pt":"完成 — 有效字号 "+j.font_pt+"pt 低于 9pt，建议缩短标签或拆图";
+  el("status").className=j.meets?"good":"bad";
+ }catch(e){if(mine===seq){el("status").textContent="请求失败："+e.message;el("status").className="bad";}}
+ busy=false;
+}
+let popNode=null;
+function bindTextEditing(){
+ el("svg-host").querySelectorAll("text").forEach(t=>{
+  t.addEventListener("click",ev=>{
+   ev.stopPropagation();popNode=t;
+   const pop=el("popover");el("popInput").value=t.textContent;
+   pop.style.display="flex";
+   const r=t.getBoundingClientRect();
+   pop.style.left=Math.max(8,r.left+window.scrollX)+"px";
+   pop.style.top=(r.bottom+window.scrollY+6)+"px";
+   el("popInput").focus();
+  });
+ });
+}
+el("popSave").addEventListener("click",async()=>{
+ if(!popNode)return;
+ const old=popNode.textContent.trim(),nv=el("popInput").value.trim();
+ if(!nv||nv===old){el("popover").style.display="none";return;}
+ el("popover").style.display="none";
+ const r=await fetch("/api/text-edit",{method:"POST",
+  headers:{"Content-Type":"application/json"},body:JSON.stringify({old:old,new:nv})});
+ const j=await r.json();
+ if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
+  el("status").textContent="已改字并复渲染（PNG 同步更新，替换已记录进审计）";
+  el("status").className="good";
+  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("");}
+ else{el("status").textContent="改字失败："+(j.error||"未知");el("status").className="bad";}
 });
-</script></body></html>"""
+el("popCancel").addEventListener("click",()=>el("popover").style.display="none");
+document.addEventListener("click",e=>{
+ if(!el("popover").contains(e.target)&&popNode&&!e.target.closest("text"))
+  el("popover").style.display="none";});
+el("btn-155").addEventListener("click",()=>{
+ const on=el("btn-155").classList.toggle("is-active");
+ el("ruler-155mm").classList.toggle("on",on);
+ el("btn-155").setAttribute("aria-pressed",on);
+ el("btn-155").textContent="155 mm Word 实寸自检"+(on?"：开":"");});
+el("btn-boundary").addEventListener("click",()=>{
+ const on=el("btn-boundary").classList.toggle("is-active");
+ el("btn-boundary").setAttribute("aria-pressed",on);
+ el("btn-boundary").textContent="外围系统虚线域："+(on?"显示":"隐藏");schedule();});
+el("btn-reset").addEventListener("click",()=>{
+ el("fs").value="1.0";el("ramp").value="cprint";el("cjk").value="songti";
+ el("w").value="150";el("dpi").value="300";el("mode").value="count";el("dir").value="v";
+ el("sortx").value="none";el("mult").value="off";el("vals").value="off";el("fig").value="";schedule();});
+el("btn-svg").addEventListener("click",()=>window.open("/api/download?type=svg"));
+el("btn-png").addEventListener("click",()=>window.open("/api/download?type=png&dpi=600"));
+el("btn-json").addEventListener("click",async()=>{
+ const j=await (await fetch("/api/json")).json();
+ el("jsonTitle").textContent=j.kind;el("jsonText").value=j.text;
+ el("jsonModal").style.display="flex";});
+el("jsonClose").addEventListener("click",()=>el("jsonModal").style.display="none");
+el("jsonCopy").addEventListener("click",()=>navigator.clipboard.writeText(el("jsonText").value));
+el("jsonApply").addEventListener("click",async()=>{
+ const r=await fetch("/api/structure",{method:"POST",
+  headers:{"Content-Type":"application/json"},body:el("jsonText").value});
+ const j=await r.json();
+ el("jsonModal").style.display="none";
+ el("status").textContent=j.ok?"结构已更新并复渲染":"结构应用失败："+(j.error||"");
+ el("status").className=j.ok?"good":"bad";
+ if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
+  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("");}});
+["x","y","g","unit","mode","dir","sortx","mult","vals","focus","focusx","cjk","fs","ramp","w","dpi","fig","src","per","scp","file","title"]
+ .forEach(id=>{const n=el(id);if(n)n.addEventListener("change",schedule);});
+gen();
+</script></body></html>
+'''
+
+DEFAULT_FRAMEWORK = {
+    "layout": "layered", "title": "示例：两级审查路径（请替换）",
+    "source": "【待补依据】",
+    "layers": [{"id": "l1", "label": "第一层：形式审查"},
+               {"id": "l2", "label": "第二层：实质审查"}],
+    "nodes": [{"id": "n1", "label": "要件一", "section": "l1"},
+              {"id": "n2", "label": "要件二", "section": "l1"},
+              {"id": "n3", "label": "权衡与结论", "section": "l2"}],
+    "edges": [{"from": "n1", "to": "n2", "label": "并列"},
+              {"from": "n2", "to": "n3", "label": "进入"}],
+}
 
 
 def jsonable(value):
@@ -123,167 +362,338 @@ def columns_of(path):
 
 
 def suggest_kind(path, numeric, categorical):
-    """按数据实样推荐图型：年份重复出现说明是多系列长表，不宜用趋势折线。"""
-    kind = recommend(numeric, categorical)
-    if kind != "trend_line" or not path.exists():
-        return kind
-    sep = "\t" if path.suffix.lower() == ".tsv" else ","
     year_col = next((c for c in numeric if c in {"年份", "年度", "日期"}), None)
-    if not year_col:
-        return kind
+    if not (year_col and categorical):
+        if len(categorical) >= 2:
+            return "stacked_bar"
+        if numeric and categorical:
+            return "grouped_bar"
+        return "table"
+    sep = "\t" if path.suffix.lower() == ".tsv" else ","
     with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.reader(f, delimiter=sep)
         header = [c.strip() for c in next(reader, [])]
         col = header.index(year_col) if year_col in header else None
         values = [row[col] for row in reader if col is not None and col < len(row)][:50]
-    if len(values) != len(set(values)):
-        return "stacked_bar" if len(categorical) == 1 else "grouped_bar"
-    return kind
+    if len(values) == len(set(values)):
+        return "trend_line"
+    return "stacked_bar" if len(categorical) == 1 else "grouped_bar"
 
 
-def recommend(numeric, categorical):
-    year_like = next((c for c in numeric if c in {"年份", "年度", "日期"}), None)
-    if year_like and len(categorical) >= 1:
-        return "trend_line" if len(categorical) == 1 else "stacked_bar"
-    if len(categorical) >= 2:
-        return "stacked_bar"
-    if numeric and categorical:
-        return "grouped_bar"
-    return "table"
-
-
-def print_font(target):
-    """从渲染摘要里取目标版芯下的有效字号。"""
-    for name in ("stats_summary.json", "framework_summary.json"):
-        path = target / name
-        if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
-            value = (data.get("print_size") or {}).get("min_font_pt_at_target")
-            if value is not None:
-                return value
-    return None
-
-
-def render(payload):
-    root_file = payload.get("file", "").strip()
-    path = inside(root_file) if root_file else None
-    if not path or not path.exists():
-        return {"ok": False, "error": "数据文件不存在或不在工作目录内"}
+def build_render(payload):
+    """把页面参数映射为渲染命令。返回 (cmd, out_dir, is_framework, error)。"""
+    seq = int(time.time() * 1000) % 100000000
+    out_dir = ROOT / "out" / "工作台" / f"r{seq}"
     tpl = payload.get("tpl", "auto")
-    out_dir = ROOT / "out" / "工作台" / f"r{int(_time.time() * 1000) % 100000000}"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    is_framework = tpl.startswith("fw:")
+    kind = tpl[3:] if is_framework else tpl
 
-    if tpl.startswith("fw:"):
-        cmd = [sys.executable, str(SCRIPTS / "render_framework_svg.py")]
-        structure = inside(payload.get("structure", ""))
-        if not structure:
-            return {"ok": False, "error": "框架图需要提供结构 JSON 文件"}
-        cmd += [str(structure)]
+    data_path = structure_path = None
+    if is_framework:
+        raw = payload.get("file", "").strip()
+        if raw and raw.lower().endswith(".json"):
+            structure_path = inside(raw)
+            if not structure_path or not structure_path.exists():
+                return None, None, is_framework, "结构 JSON 不存在或不在工作目录内"
     else:
-        header, numeric, categorical = columns_of(path)
-        kind = tpl if tpl != "auto" else suggest_kind(path, numeric, categorical)
-        year_like = next((c for c in numeric + categorical
-                          if c in {"年份", "年度", "日期"}), None)
-        x = payload.get("x") or year_like or (categorical[0] if categorical
-                                              else (numeric[0] if numeric else header[0]))
-        y = payload.get("y") or next((c for c in numeric if c != x),
-                                     header[-1] if len(header) > 1 else header[0])
-        g = payload.get("g") or next((c for c in categorical if c != x), "")
-        cmd = [sys.executable, str(SCRIPTS / "render_empirical_chart.py"), str(path),
-               "--chart-type", kind, "--title", payload.get("title") or "未命名图",
-               "--x-col", x, "--y-col", y, "--unit", payload.get("unit") or "件"]
-        if g and kind in {"stacked_bar", "grouped_bar", "heatmap", "sankey_flow", "table"}:
-            cmd += ["--group-col", g]
-        if payload.get("mode") == "pct" and kind == "stacked_bar":
-            cmd.append("--percent")
-        if payload.get("dir") == "h" and kind in {"grouped_bar", "stacked_bar"}:
-            cmd += ["--horizontal", "--sort", "desc"]
-    cmd += ["--out-dir", str(out_dir / "last"), "--print-width-mm", str(payload.get("w") or 150),
-            "--dpi", str(payload.get("dpi") or 300), "--font-scale", str(payload.get("fs") or 1.0),
-            "--cjk-style", payload.get("cjk") or "songti",
-            "--palette-preset", payload.get("ramp") or "cprint"]
-    if payload.get("fig"):
-        cmd += ["--figure-number", str(payload["fig"])]
+        raw = payload.get("file", "").strip()
+        if not raw:
+            return None, None, is_framework, "数据图需要数据文件（CSV/TSV）；框架图请填结构 JSON 或使用 JSON 模态"
+        data_path = inside(raw)
+        if not data_path or not data_path.exists():
+            return None, None, is_framework, "数据文件不存在或不在工作目录内"
+
+    cmd = [sys.executable, str(SCRIPTS / ("render_framework_svg.py" if is_framework
+                                          else "render_empirical_chart.py"))]
+    if is_framework:
+        cmd += [str(structure_path or "")]
+        cmd += ["--out-dir", str(out_dir),
+                "--print-width-mm", str(payload.get("w") or 150),
+                "--dpi", str(payload.get("dpi") or 300),
+                "--font-scale", str(payload.get("fs") or 1.0),
+                "--cjk-style", payload.get("cjk") or "songti",
+                "--svg-text-mode", "none", "--min-font-pt", "9"]
+        if payload.get("fig"):
+            cmd += ["--figure-number", str(payload["fig"])]
+        return cmd, out_dir, True, None
+
+    header, numeric, categorical = columns_of(data_path)
+    if kind == "auto":
+        kind = suggest_kind(data_path, numeric, categorical)
+
+    year_like = next((c for c in numeric + categorical
+                      if c in {"年份", "年度", "日期"}), None)
+    x = payload.get("x") or year_like or (categorical[0] if categorical
+                                          else (numeric[0] if numeric else header[0]))
+    y = payload.get("y") or next((c for c in numeric if c != x),
+                                 header[-1] if len(header) > 1 else header[0])
+    g = payload.get("g") or (next((c for c in categorical if c != x), "")
+                             if categorical else "")
+
+    cmd += [str(data_path), "--chart-type", kind,
+            "--title", payload.get("title") or "自动配图（请替换图题）"]
+    if x:
+        cmd += ["--x-col", x]
+    if y:
+        cmd += ["--y-col", y]
+    if g and kind in {"stacked_bar", "grouped_bar", "heatmap", "sankey_flow", "table"}:
+        cmd += ["--group-col", g]
+    if payload.get("mode") == "pct" and kind == "stacked_bar":
+        cmd.append("--percent")
+    if payload.get("dir") == "h" and kind in {"grouped_bar", "stacked_bar"}:
+        cmd += ["--horizontal", "--sort", payload.get("sort") or "desc"]
+    elif payload.get("dir") == "h":
+        cmd += ["--horizontal"]
+    if payload.get("focus"):
+        cmd += ["--focus", payload["focus"]]
+    if payload.get("focusx"):
+        cmd += ["--focus-x", payload["focusx"]]
+    if payload.get("mult") == "on" and kind in {"trend_line", "grouped_bar"}:
+        cmd.append("--small-multiples")
+    if payload.get("vals") == "on" and kind in {"stacked_bar", "grouped_bar"}:
+        cmd.append("--show-values")
+    cmd += ["--unit", payload.get("unit") or "件"]
     for key, flag in (("src", "--source"), ("per", "--period"), ("scp", "--scope")):
         if payload.get(key):
             cmd += [flag, str(payload[key])]
+    if payload.get("fig"):
+        cmd += ["--figure-number", str(payload["fig"])]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode:
-        tail = (proc.stderr or proc.stdout).strip().splitlines()
-        return {"ok": False, "error": tail[-1] if tail else "渲染失败"}
+    cmd += ["--out-dir", str(out_dir), "--print-width-mm", str(payload.get("w") or 150),
+            "--dpi", str(payload.get("dpi") or 300),
+            "--font-scale", str(payload.get("fs") or 1.0),
+            "--cjk-style", payload.get("cjk") or "songti",
+            "--palette-preset", payload.get("ramp") or "cprint",
+            "--svg-text-mode", "none",
+            "--min-font-pt", "9"]
+    return cmd, out_dir, False, None
 
-    target = out_dir / "last"
-    check = subprocess.run([sys.executable, str(SCRIPTS / "delivery_check.py"), str(target)],
-                           capture_output=True, text=True)
-    verdict = {}
-    summary = target / "delivery_check.json"
-    if summary.exists():
-        verdict = json.loads(summary.read_text(encoding="utf-8"))
+
+def load(path):
+    p = Path(path)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def build_state(target):
+    """从渲染目录组装回传状态（SVG 文本、图注、核对、摘要）。"""
+    target = Path(target)
+    svg_path = next((p for p in [target / "chart.svg", target / "framework.svg"] if p.exists()), None)
     caption_path = target / "caption.md"
-    image = target / ("chart.png" if (target / "chart.png").exists() else "framework.png")
+    audit = load(target / "text_audit.json") or {}
+    delivery = load(target / "delivery_check.json") or {}
+    stats = load(target / "stats_summary.json") or load(target / "framework_summary.json") or {}
     return {
-        "ok": True,
-        "image": "/img?p=" + quote(str(image.relative_to(ROOT))),
+        "svg": svg_path.read_text(encoding="utf-8") if svg_path.exists() else "",
         "caption": caption_path.read_text(encoding="utf-8") if caption_path.exists() else "",
-        "checks": verdict.get("auto", []),
-        "manual": verdict.get("manual_pending", []),
-        "font_pt": print_font(target),
-        "meets": not any(not c["passed"] for c in verdict.get("auto", []) if "字号" in c["item"]),
-        "dir": str(target.relative_to(ROOT)),
+        "checks": delivery.get("auto", []),
+        "manual": delivery.get("manual_pending", []),
+        "stats": stats,
+        "audit": audit,
+        "n": stats.get("n"),
+        "font_pt": (stats.get("print_size") or {}).get("min_font_pt_at_target"),
+        "font": (stats.get("fonts") or {}).get("chinese"),
+        "dir": str(target.relative_to(ROOT)) if target.is_relative_to(ROOT) else str(target),
+        "files": sorted(p.name for p in target.iterdir() if p.is_file()) if target.is_dir() else [],
     }
 
 
+def apply_overrides_and_rerender():
+    """改词复渲染：在最近命令上追加 --text-overrides 后重新执行。"""
+    base = ROOT / LAST["dir"]
+    ov_path = base / "text_overrides.json"
+    cmd = list(LAST_CMD)
+    if "--text-overrides" not in cmd:
+        cmd += ["--text-overrides", str(ov_path)]
+    else:
+        index = cmd.index("--text-overrides")
+        cmd[index + 1] = str(ov_path)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode:
+        tail = (proc.stderr or proc.stdout).strip().splitlines()
+        return {"ok": False, "error": tail[-1] if tail else "复渲染失败"}
+    state = build_state(base)
+    LAST.update({"svg": state["svg"], "caption": state["caption"],
+                 "checks": state["checks"], "manual": state["manual"]})
+    return {"ok": True, "svg": state["svg"], "checks": state["checks"],
+            "n": state["n"], "font_pt": state["font_pt"]}
+
+
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="text/html; charset=utf-8"):
+    def _send(self, code, body, ctype="text/html; charset=utf-8", extra_headers=None):
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        for key, value in (extra_headers or []):
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        if parsed.path == "/api/last":
-            return self._send(200, jsonable(LAST or {"ok": False}), "application/json")
         if parsed.path == "/":
             page = (PAGE.replace("__DATA_T__", jsonable(DATA_TEMPLATES))
-                        .replace("__FW_T__", jsonable(FRAMEWORK_TEMPLATES)))
+                        .replace("__FW_T__", jsonable(FRAMEWORK_TEMPLATES))
+                        .replace("__DEFAULT_DATA__",
+                                 "examples/sample_empirical_cases.csv"
+                                 if (ROOT / "examples/sample_empirical_cases.csv").exists() else ""))
             return self._send(200, page)
-        if parsed.path == "/img":
-            target = inside(parse_qs(parsed.query).get("p", [""])[0])
+        if parsed.path == "/api/last":
+            if LAST and LAST.get("ok"):
+                return self._send(200, jsonable({"ok": True, "svg": LAST["svg"],
+                                                 "caption": LAST["caption"],
+                                                 "checks": LAST["checks"],
+                                                 "manual": LAST["manual"],
+                                                 "dir": LAST["dir"]}), "application/json")
+            return self._send(200, '{"ok":false}', "application/json")
+        if parsed.path == "/api/download":
+            kind = parse_qs(parsed.query).get("type", ["svg"])[0]
+            if not LAST or not LAST.get("dir"):
+                return self._send(404, "not found", "text/plain")
+            base = ROOT / LAST["dir"]
+            svg = base / ("chart.svg" if (base / "chart.svg").exists() else "framework.svg")
+            png = base / ("chart.png" if (base / "chart.png").exists() else "framework.png")
+            cap = base / "caption.md"
+            target = {"svg": svg, "png": png, "cap": cap}.get(kind)
             if not target or not target.exists():
-                return self._send(404, b"not found", "image/png")
-            return self._send(200, target.read_bytes(), "image/png")
-        if parsed.path == "/api/columns":
-            path = inside(parse_qs(parsed.query).get("file", [""])[0])
-            if not path or not path.exists():
-                return self._send(200, jsonable({"ok": False}))
-            header, numeric, categorical = columns_of(path)
-            return self._send(200, jsonable({"ok": True, "header": header, "numeric": numeric,
-                                            "categorical": categorical,
-                                            "suggest": suggest_kind(path, numeric,
-                                                                    categorical)}))
+                return self._send(404, "not found", "text/plain")
+            dl = "attachment; filename*=UTF-8''" + quote(target.name)
+            ctype = {"svg": "image/svg+xml", "png": "image/png"}.get(kind,
+                                                                     "text/markdown; charset=utf-8")
+            return self._send(200, target.read_bytes(), ctype,
+                              extra_headers=[("Content-Disposition", dl)])
+        if parsed.path == "/api/json":
+            if LAST and LAST.get("dir"):
+                base = ROOT / LAST["dir"]
+                for name, label in (("chart.json", "chart.json（结构 / 参数）"),
+                                    ("render_params.json", "render_params.json（渲染参数）")):
+                    if (base / name).exists():
+                        return self._send(200, jsonable({"ok": True, "kind": label,
+                                                         "text": (base / name).read_text(encoding="utf-8")}),
+                                          "application/json")
+            return self._send(200, jsonable({"ok": True, "kind": "render_params.json",
+                                             "text": json.dumps(PARAMS, ensure_ascii=False, indent=2)}),
+                              "application/json")
         return self._send(404, "not found", "text/plain")
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/render":
-            return self._send(404, "{}", "application/json")
+        global LAST, LAST_CMD
+        path = urlparse(self.path).path
         length = int(self.headers.get("Content-Length", 0))
         try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
         except (ValueError, UnicodeDecodeError):
-            return self._send(200, '{"ok":false,"error":"请求格式有误"}', "application/json")
-        result = render(payload)
-        global LAST
-        if result.get("ok"):
-            LAST = {"ok": True, "image": result["image"], "caption": result["caption"],
-                    "checks": result["checks"], "manual": result["manual"]}
-        return self._send(200, jsonable(result), "application/json")
+            return self._send(200, jsonable({"ok": False, "error": "请求格式有误"}),
+                              "application/json")
+
+        if path == "/api/render":
+            PARAMS.clear()
+            PARAMS.update(body if isinstance(body, dict) else {})
+            cmd, out_dir, is_framework, error = build_render(PARAMS)
+            if error:
+                return self._send(200, jsonable({"ok": False, "error": error}),
+                                  "application/json")
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode:
+                tail = (proc.stderr or proc.stdout).strip().splitlines()
+                return self._send(200, jsonable({"ok": False, "error": tail[-1] if tail else "渲染失败"}),
+                                  "application/json")
+            dc = subprocess.run([sys.executable, str(SCRIPTS / "delivery_check.py"), str(out_dir),
+                            "--print-width-mm", str(PARAMS.get("w") or 150)],
+                           capture_output=True, text=True)
+            if dc.returncode and not jsonable(dc.stdout):
+                return self._send(200, jsonable({"ok": False,
+                    "error": "交付核对失败：" + ((dc.stderr or dc.stdout).strip().splitlines() or [""])[-1]}),
+                    "application/json")
+            LAST_CMD = list(cmd)
+            state = build_state(out_dir)
+            LAST = {"ok": True, "dir": state["dir"], "svg": state["svg"],
+                    "caption": state["caption"], "checks": state["checks"],
+                    "manual": state["manual"], "stats": state["stats"]}
+            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
+                                             "caption": state["caption"],
+                                             "checks": state["checks"],
+                                             "manual": state["manual"],
+                                             "font_pt": state["font_pt"],
+                                             "n": state["n"],
+                                             "font": state["font"],
+                                             "dir": state["dir"]}), "application/json")
+
+        if path == "/api/text-edit":
+            if not LAST or not LAST.get("dir"):
+                return self._send(200, jsonable({"ok": False, "error": "尚无渲染结果"}),
+                                  "application/json")
+            base = ROOT / LAST["dir"]
+            ov_path = base / "text_overrides.json"
+            overrides = load(ov_path) or {}
+            old, new = str(body.get("old", "")), str(body.get("new", ""))
+            if not old:
+                return self._send(200, jsonable({"ok": False, "error": "原文为空"}),
+                                  "application/json")
+            overrides[old] = new
+            ov_path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+            cmd = list(LAST_CMD)
+            if "--text-overrides" not in cmd:
+                cmd += ["--text-overrides", str(ov_path)]
+            else:
+                cmd[cmd.index("--text-overrides") + 1] = str(ov_path)
+            new_out = ROOT / "out" / "工作台" / f"r{int(time.time() * 1000) % 100000000}"
+            if "--out-dir" in cmd:
+                cmd[cmd.index("--out-dir") + 1] = str(new_out)
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode:
+                tail = (proc.stderr or proc.stdout).strip().splitlines()
+                return self._send(200, jsonable({"ok": False, "error": tail[-1] if tail else "复渲染失败"}),
+                                  "application/json")
+            LAST["dir"] = str(new_out.relative_to(ROOT))
+            state = build_state(new_out)
+            LAST.update({"svg": state["svg"], "caption": state["caption"],
+                         "checks": state["checks"], "manual": state["manual"]})
+            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
+                                             "checks": state["checks"],
+                                             "n": state["n"], "font_pt": state["font_pt"]}),
+                              "application/json")
+
+        if path == "/api/structure":
+            doc = body if isinstance(body, dict) else None
+            if doc is None:
+                try:
+                    doc = json.loads(str(body))
+                except ValueError:
+                    return self._send(200, jsonable({"ok": False, "error": "结构 JSON 语法有误"}),
+                                      "application/json")
+            target = ROOT / "chart.json"
+            target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            payload = dict(PARAMS)
+            payload["file"] = "chart.json"
+            payload["tpl"] = "fw:" + doc.get("layout", "layered")
+            result = render_via(payload)
+            if not result.get("ok"):
+                return self._send(200, jsonable(result), "application/json")
+            state = build_state(ROOT / result["dir"])
+            LAST.update({"svg": state["svg"], "caption": state["caption"],
+                         "checks": state["checks"], "manual": state["manual"]})
+            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
+                                             "checks": state["checks"],
+                                             "font_pt": state["font_pt"]}), "application/json")
+
+        return self._send(404, "{}", "application/json")
 
     def log_message(self, *args):
         return
+
+
+def render_via(payload):
+    """与 /api/render 相同的渲染入口（供结构应用复用）。"""
+    cmd, out_dir, is_framework, error = build_render(payload)
+    if error:
+        return {"ok": False, "error": error}
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode:
+        tail = (proc.stderr or proc.stdout).strip().splitlines()
+        return {"ok": False, "error": tail[-1] if tail else "渲染失败"}
+    return {"ok": True, "dir": str(out_dir.relative_to(ROOT)) if out_dir.is_relative_to(ROOT) else str(out_dir)}
 
 
 def main():

@@ -171,6 +171,29 @@ def fit_to_print_width(fig, target_mm):
     return ratio
 
 
+def apply_text_overrides(fig, path):
+    """按 JSON 映射替换图内文字（精确匹配整段文本，含换行合并键）。
+
+    键为图内现有文字（多行文字以无换行的合并形态匹配），值为替换后的文字。
+    全部替换记录进摘要，保证可审计、可复现——这是对"前端即兴改字"的替代方案。
+    """
+    if not path or not Path(path).exists():
+        return []
+    from matplotlib.text import Text
+
+    overrides = json.loads(Path(path).read_text(encoding="utf-8"))
+    applied = []
+    for node in fig.findobj(Text):
+        raw = node.get_text()
+        if not raw or not raw.strip():
+            continue
+        key = "".join(chunk.strip() for chunk in raw.split("\n"))
+        if key in overrides:
+            node.set_text(str(overrides[key]).replace("\n", "\n"))
+            applied.append({"原文": key, "改为": str(overrides[key])})
+    return applied
+
+
 def enforce_min_font(fig, floor_pt):
     """把图内所有低于下限的文字抬到下限。
 
@@ -904,6 +927,8 @@ def main():
                         help="额外输出一张按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
     parser.add_argument("--min-font-pt", dest="min_font_pt", type=float, default=9.0,
                         help="印刷有效字号下限，低于该值的图内文字自动抬升，默认 9pt；填 0 关闭")
+    parser.add_argument("--text-overrides", dest="text_overrides", default=None,
+                        help="文字替换映射 JSON（键=图内现有文字，值=替换文字）；应用情况记录进摘要")
     parser.add_argument("--palette-preset", dest="palette_preset",
                         choices=tuple(PALETTE_PRESETS), default=None,
                         help="命名色阶：cprint 纯正黑白灰（C 刊印刷）/ coolink 低饱和冷墨蓝")
@@ -1029,6 +1054,7 @@ def main():
         apply_font_scale(fig, args.font_scale)
         fit_to_print_width(fig, args.print_width_mm)
         summary["font_floor_bumped"] = enforce_min_font(fig, args.min_font_pt)
+        summary["text_overrides_applied"] = apply_text_overrides(fig, args.text_overrides)
         try:
             summary["title"] = title
             summary["data_file"] = Path(args.input).name
