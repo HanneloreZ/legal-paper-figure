@@ -351,8 +351,9 @@ def summarize(rows, args):
     required = [args.x_col]
     if args.y_col:
         required.append(args.y_col)
-    if chart in {"grouped_bar", "stacked_bar", "sankey_flow", "heatmap", "table"} and not group_col:
-        raise UserError("E_FIELDS", "此图需要 --group-col，桑基图的该列为终点类别。")
+    if chart in {"stacked_bar", "sankey_flow", "heatmap", "table"} and not group_col:
+        raise UserError("E_FIELDS", "此图需要 --group-col，桑基图的该列为终点类别。"
+                        "若只有单一类别与数值（如问卷构成），请改用 pie 或 grouped_bar 单系列。")
     if group_col:
         required.append(group_col)
     if chart == "box_plot" and (group_col or args.count_rows):
@@ -979,6 +980,7 @@ def main():
                  else category_cols).append(name)
             year_col = next((c for c in numeric_cols + category_cols
                              if c in {"年份", "年度", "日期"}), None)
+            distinct = len({row.get(category_cols[0], "") for row in rows}) if category_cols else 0
             if year_col:
                 values = [row.get(year_col, "") for row in rows]
                 repeated = len(values) != len(set(values))
@@ -988,8 +990,10 @@ def main():
                     args.chart_type = "trend_line"
             elif len(category_cols) >= 2:
                 args.chart_type = "stacked_bar"
-            elif numeric_cols and category_cols:
-                args.chart_type = "grouped_bar"
+            elif category_cols and distinct <= 5:
+                args.chart_type = "pie"          # 问卷、构成类单维数据
+            elif category_cols:
+                args.chart_type = "grouped_bar"  # 单系列条形图
             else:
                 args.chart_type = "table"
             args.x_col = args.x_col or year_col or (category_cols[0] if category_cols

@@ -38,6 +38,13 @@ IDENTIFIERS = (
 )
 MASK = "【已遮盖】"
 
+# 匿名编码白名单：列名虽含“案号/编号”字样，但全部取值是纯自编匿名码
+# （字母前缀+短数字，不含年份/法院/文书结构）时，视为已脱敏的研究编码，
+# 不再触发 E_PRIVACY——法学实证的逐案编码表普遍如此。真实案号仍由
+# IDENTIFIERS 的案号正则拦截。
+CASE_CODE_KEY = re.compile(r"^(案件编号|案件号|案号|样本编号|案例编号)$")
+ANON_CODE_VALUE = re.compile(r"^[A-Za-z]{1,4}[-_]?\d{2,6}$")
+
 
 def normalize(value):
     return unicodedata.normalize("NFKC", str(value)).strip()
@@ -65,20 +72,49 @@ def redact(value):
     return MASK if sensitive_value(value) else value
 
 
-def has_privacy(value):
+def pseudonym_columns(data):
+    """收集“列名为案件编号类、且全部取值为匿名码”的键。"""
+    values = {}
+    def collect(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                norm = re.sub(r"[\s_\-.]+", "", normalize(key))
+                if CASE_CODE_KEY.match(norm):
+                    values.setdefault(norm, []).append(item)
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+    collect(data)
+    safe = set()
+    for key, vals in values.items():
+        cleaned = [v for v in vals if v not in (None, "")]
+        if cleaned and all(ANON_CODE_VALUE.match(normalize(str(v))) for v in cleaned):
+            safe.add(key)
+    return safe
+
+
+def has_privacy(value, safe=None):
     if isinstance(value, dict):
+        safe = safe if safe is not None else set()
         return any(
-            sensitive_key(key) or sensitive_value(key) or has_privacy(item)
+            (sensitive_key(key) and normalize(key) not in safe)
+            or sensitive_value(key) or has_privacy(item, safe)
             for key, item in value.items()
         )
     if isinstance(value, list):
-        return any(map(has_privacy, value))
+        return any(has_privacy(item, safe) for item in value)
     return sensitive_value(value)
 
 
-def require_clean(value):
-    if has_privacy(value):
+def require_clean(value, safe=None):
+    if has_privacy(value, safe):
         raise PrivacyError()
+
+
+def with_pseudonyms(value):
+    """计算匿名编码安全列，返回 (数据, 安全列集合)。"""
+    return value, pseudonym_columns(value)
 
 
 def local_path(raw):
@@ -142,7 +178,8 @@ def run_logged(task, template, action):
         if actual_template is not None:
             status["template"] = actual_template
         status["privacy"] = "已阻断"
-        require_clean(data)
+        data, safe = with_pseudonyms(data)
+        require_clean(data, safe)
         status["privacy"] = "通过"
 
     outputs = []
