@@ -22,6 +22,11 @@ from validate_and_mask import UserError, local_path, read_data, run_logged
 TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie", "table")
 GRAYS = ("#1f1f1f", "#595959", "#8c8c8c", "#bfbfbf", "#e6e6e6")
 GRAYS_DEFAULT = GRAYS
+# 命名色阶预设：C 刊黑白灰（默认）与低饱和冷墨蓝（彩色投稿可用，灰度仍可辨）
+PALETTE_PRESETS = {
+    "cprint": GRAYS,
+    "coolink": ("#162D45", "#2F5267", "#5B8299", "#94B9BA", "#D6E4E5"),
+}
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
 HATCHES = ("", "///", "...", "xxx", "\\\\\\")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
@@ -279,7 +284,20 @@ def output_directory(raw, checked):
             temporary.rmdir()
 
 
-def export(fig, destination, stem, png=True):
+def self_check_preview(fig, destination, width_mm, dpi=300):
+    """按指定版芯宽另存一张实寸预览图，供在 Word 中 1:1 插入后目检。"""
+    sizes = fig.get_size_inches()
+    target = width_mm / 25.4
+    ratio = target / sizes[0]
+    fig.set_size_inches(sizes[0] * ratio, sizes[1] * ratio, forward=True)
+    path = destination / "self_check.png"
+    fig.savefig(path, dpi=dpi, facecolor="white", bbox_inches="tight")
+    fig.set_size_inches(sizes[0], sizes[1], forward=True)
+    return {"file": path.name, "width_mm": round(width_mm, 1), "dpi": dpi,
+            "pixel_width": round(width_mm / 25.4 * dpi)}
+
+
+def export(fig, destination, stem, png=True, dpi=300):
     try:
         with warnings.catch_warnings():
             warnings.filterwarnings("error", message=r"Glyph .* missing from font")
@@ -288,7 +306,7 @@ def export(fig, destination, stem, png=True):
             fig.savefig(destination / (stem + ".svg"), facecolor="white",
                         metadata={"Date": None, "Creator": "legal-paper-figure"})
             if png:
-                fig.savefig(destination / (stem + ".png"), dpi=300, facecolor="white",
+                fig.savefig(destination / (stem + ".png"), dpi=dpi, facecolor="white",
                             metadata={"Software": "legal-paper-figure"})
     except UserWarning:
         raise UserError("E_LAYOUT", "图中文字超出字体覆盖或可用版面，请缩短标签或增大版面。") from None
@@ -806,6 +824,7 @@ def caption(args, title, unit, summary):
 
 
 def main():
+    global GRAYS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input")
     parser.add_argument("--chart-type", required=True, choices=TEMPLATES)
@@ -849,6 +868,13 @@ def main():
     parser.add_argument("--font-scale", type=float, default=1.0, help="整幅等比缩放系数（画布与字号同步）")
     parser.add_argument("--print-width-mm", dest="print_width_mm", type=float, default=150.0,
                         help="目标印刷版宽，用于换算有效字号，默认 150mm")
+    parser.add_argument("--dpi", type=int, default=300, choices=(200, 300, 600),
+                        help="位图导出分辨率，默认 300；投稿需高清可选 600")
+    parser.add_argument("--self-check-mm", dest="self_check_mm", type=float, default=0,
+                        help="额外输出一张按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
+    parser.add_argument("--palette-preset", dest="palette_preset",
+                        choices=tuple(PALETTE_PRESETS), default=None,
+                        help="命名色阶：cprint 纯正黑白灰（C 刊印刷）/ coolink 低饱和冷墨蓝")
     parser.add_argument("--style-file", help="样式 JSON（palette/font_scale/cjk_style/svg_text_mode）")
     parser.add_argument("--svg-text-mode", choices=("none", "path"), default="none",
                         help="none=SVG 文字可编辑（默认）；path=字形转轮廓归档")
@@ -865,6 +891,8 @@ def main():
             raise UserError("E_OPTION", "font-scale 取 0.5 至 3。")
         if args.print_width_mm <= 0:
             raise UserError("E_OPTION", "print-width-mm 须为正数（版芯宽度，如 150）。")
+        if args.palette_preset:
+            GRAYS = PALETTE_PRESETS[args.palette_preset]
         if args.palette:
             raw = args.palette
             if isinstance(raw, (list, tuple)):
@@ -883,7 +911,6 @@ def main():
             bad = [c for c in custom if not re.fullmatch(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})", c)]
             if bad:
                 raise UserError("E_OPTION", f"颜色须为 #RGB 或 #RRGGBB，问题值：{bad[0]}")
-            global GRAYS
             GRAYS = custom
     except UserError as exc:
         print(f"{exc.code}  {exc}", file=sys.stderr)
@@ -920,8 +947,11 @@ def main():
             summary["svg_text_mode"] = args.svg_text_mode
             summary["input_measure"] = "row_count" if args.count_rows else "value_column"
             with output_directory(args.out_dir, checked) as destination:
-                export(fig, destination, "chart")
+                export(fig, destination, "chart", dpi=args.dpi)
                 text_audit(fig, destination, "chart", args.svg_text_mode)
+                if args.self_check_mm:
+                    summary["self_check"] = self_check_preview(
+                        fig, destination, args.self_check_mm, max(args.dpi, 300))
                 (destination / "caption.md").write_text(copy, encoding="utf-8")
                 (destination / "stats_summary.json").write_text(
                     json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")

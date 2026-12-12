@@ -2,7 +2,7 @@
 name: legal-paper-figure
 description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图/对照表）、分层审查路径图、治理架构图、泳道流程图与四象限矩阵。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
 metadata:
-  version: 0.2.2
+  version: 0.2.3
 ---
 
 # 法学论文合规配图
@@ -28,6 +28,8 @@ metadata:
 2. **本地预检**：先用 `scripts/validate_and_mask.py <文件> --mode check` 扫描表格、结构 JSON 或 Markdown/TXT 段落，再读取通过预检的内容。Word 草稿可由用户提供匿名节选或本地提取指定章节后预检。通过后仍需核对自由文本与稀有组合。
 3. **按正文定位与样式采集**：若给出整篇草稿，先找出确实需要借图理解的段落，为每张图记下章节、原文锚点、该图要回答的问题及依据。询问样式意图（图型偏好、灰度/彩色、中文字体风格、有无样板图；已给信息跳过对应问题）。
 4. **路由与参数映射**：数据部分确认观察单位、分组、分母与缺失值口径，再映射到现有列；方案部分提取主体、措施和实施关系并保留"拟议"性质；路径/原则部分提取触发条件、先后顺序、分支、例外或层级。将已确认的节点和箭头转为 JSON。对照 [选图矩阵](references/chart-selection-matrix.md) 与 [期刊图式参考](references/journal-figure-patterns.md)。多条序列交叉时优先统一口径分面或带数值的灰度热力图；多角色多阶段优先泳道图。
+4b. **可选：参数工作台**：用户不熟悉命令行时运行 `python scripts/build_workbench.py --out workbench.html`，在浏览器里用下拉选择构型、字号档、色阶、版芯宽与虚线域，导出 `chart.json` / `style.json` 并复制渲染命令。**工作台不绘图**，图形仍由脚本确定性生成，避免浏览器即兴作图造成数值与文字失真。
+
 5. **本地渲染**：统计图 `scripts/render_empirical_chart.py`，框架/流程 `scripts/render_framework_svg.py`（执行 `--help` 查看 CLI）。在用户数据的工作目录内使用新输出目录。编辑迭代使用后期编辑通道（见第 4 节），输出默认 `--svg-text-mode none`（SVG 真文字可编辑）。
 6. **灰度核验与文字校对**：按版芯缩放打开图，检查线型、纹理、字号、切边、箭头终点；对照 `text_audit.json` 逐条核对图内文字（防错字）。难以辨读时缩短标签或拆图重渲染。按 [视觉规范](references/cssci-visual-spec.md) 复核。
 7. **交付图、注和正文**：用 [图注指南](references/caption-citation-guide.md) 对照 `caption.md` 与摘要 JSON，标明具体插入位置；多图任务附配图清单。用户确认无错字、清晰可读后，交付 300 DPI PNG 终稿 + 分层 SVG 源。
@@ -45,6 +47,11 @@ metadata:
 | 印刷后字号够不够 | `--print-width-mm`（默认 150mm）：**先把画布缩到目标版宽再排版**，图内字号即印刷字号。框架图会在该版宽下自动收缩到不溢出，并上报 `min_font_pt_at_target` 与 `meets_9pt_at_target`；低于 9pt 时给出"缩短标签／减少节点／拆图"的具体建议 |
 | 图注关注点 | `--focus 类别名`、`--focus-x 2024`，不填时描述最高组合 |
 | 读数标注 | `--show-values` 柱顶件数或占比（窄区块自动省略）、`--show-median` 箱线中位数、`--legend-steps` 热力分档图例、`--show-totals` 桑基节点合计；饼图图例默认同时给件数与占比 |
+| 命名色阶 | `--palette-preset cprint`（纯正黑白灰，C 刊印刷）/ `coolink`（低饱和冷墨蓝） |
+| 域外主体 | 结构 JSON 中给分区加 `"boundary": true`，渲染为虚线框＋浅底，与域内实线框双编码 |
+| 构型骨架 | `render_framework_svg.py --emit-preset triad-dual-track\|crown-crescent` 先生成可编辑 JSON，再改节点 |
+| 位图分辨率 | `--dpi 300\|600`（默认 300，投稿够用；600 供高清印刷） |
+| 实寸自检 | `--self-check-mm 155` 另存 `self_check.png`，在 Word 中按 1:1 插入即可目检真实字号 |
 | 多图统一风格 | `--style-file style.json`（含以上各项） |
 | 单元素微调 | 直接在 Word/Illustrator 打开 SVG（`--svg-text-mode none` 为真 `<text>` 元素，`path` 为字形轮廓归档版） |
 | 数值/口径变更 | 改数据或参数后复渲染，禁止手改图内数字 |

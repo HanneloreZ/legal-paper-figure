@@ -49,6 +49,12 @@
 
 以下是完整的分层结构示意。多主体图把 `layout` 改为 `governance`，用 `groups` 代替 `layers`，允许在两个分区间声明反向关系。分区和节点顺序由数组决定。每条连线可带最多 12 字的 `label`，用于标明条件或关系。可提供 `description`，保存从指定段落确认的图文说明。连接线通过空隙走线，超出版面时拆分结构。
 
+分区可加 `"boundary": true`，渲染为**虚线框＋浅底**，用于标出制度边界外的主体（行业自律、司法机关、第三方评估等），与域内实线框形成双编码；摘要会记录 `boundaries` 清单。
+
+不熟悉结构 JSON 时，可先运行 `render_framework_svg.py --emit-preset triad-dual-track`（三极双轨互构）或 `--emit-preset crown-crescent`（顶冠双列·外环约束）生成骨架再改节点，或运行 `build_workbench.py` 在浏览器里用下拉生成参数文件。
+
+导出参数：`--dpi 300|600`（默认 300）；`--self-check-mm 155` 另存一张按该版宽实寸排版的 `self_check.png`，在 Word 中 1:1 插入即可核对真实字号。
+
 泳道图用 `layout: "swimlane"` 和 `groups`，增加有序的 `phases` 数组，各项为 `id` 和 `label`。每个节点增加指向其中一个阶段 ID 的 `phase`。为确保可读性，跨阶段关系密集时按子程序拆图。
 
 ```json

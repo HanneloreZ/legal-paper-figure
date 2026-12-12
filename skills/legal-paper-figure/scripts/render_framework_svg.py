@@ -9,16 +9,63 @@ import sys
 sys.dont_write_bytecode = True
 from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, export,
                                      fit_to_print_width, fonts, label, output_directory, plotting,
-                                     print_size_report, text_audit)
+                                     print_size_report, self_check_preview, text_audit)
+
+# 构型预设：从期刊范式与工作台范式中抽象出的可编辑骨架，只生成结构 JSON，
+# 渲染仍由本脚本完成，避免前端即兴作图带来的数值与文字失真。
+PRESETS = {
+    "triad-dual-track": {
+        "layout": "governance",
+        "title": "三极双轨互构〔示例标题，请替换〕",
+        "source": "【待补依据】",
+        "groups": [
+            {"id": "core", "label": "主体极"},
+            {"id": "support", "label": "支撑极"},
+            {"id": "context", "label": "环境极", "boundary": True},
+        ],
+        "nodes": [
+            {"id": "n1", "label": "核心机制", "section": "core"},
+            {"id": "n2", "label": "运行轨道一", "section": "support"},
+            {"id": "n3", "label": "运行轨道二", "section": "support"},
+            {"id": "n4", "label": "外部约束", "section": "context"},
+        ],
+        "edges": [
+            {"from": "n1", "to": "n2", "label": "输入"},
+            {"from": "n1", "to": "n3", "label": "输出"},
+            {"from": "n4", "to": "n1", "label": "约束"},
+        ],
+    },
+    "crown-crescent": {
+        "layout": "layered",
+        "title": "顶冠双列·外环约束〔示例标题，请替换〕",
+        "source": "【待补依据】",
+        "layers": [
+            {"id": "crown", "label": "顶层主导机制"},
+            {"id": "column", "label": "并列双列"},
+            {"id": "outer", "label": "外围系统", "boundary": True},
+        ],
+        "nodes": [
+            {"id": "c1", "label": "总则性判断", "section": "crown"},
+            {"id": "a1", "label": "左列要件", "section": "column"},
+            {"id": "b1", "label": "右列要件", "section": "column"},
+            {"id": "o1", "label": "外部衔接", "section": "outer"},
+        ],
+        "edges": [
+            {"from": "c1", "to": "a1", "label": "分流"},
+            {"from": "c1", "to": "b1", "label": "分流"},
+            {"from": "a1", "to": "o1"},
+        ],
+    },
+}
 from validate_and_mask import UserError, local_path, read_data, run_logged
 
 
-def items(raw, key, limit, fields, required=True):
+def items(raw, key, limit, fields, required=True, optional_extra=None):
     values = raw.get(key)
     minimum = 1 if required else 0
     if not isinstance(values, list) or not minimum <= len(values) <= limit:
         raise UserError("E_STRUCTURE", f"{key} 须有 {minimum} 至 {limit} 项。")
-    optional = {"label"} if key == "edges" else set()
+    optional = ({"label"} if key == "edges" else set()) | set(optional_extra or ())
     for value in values:
         if not isinstance(value, dict) or not fields <= value.keys() or value.keys() - fields - optional:
             raise UserError("E_STRUCTURE", f"{key} 字段须为 " + "、".join(sorted(fields)) + "。")
@@ -39,18 +86,21 @@ def parse(raw):
         axes, cells, title = parse_quadrant(raw)
         source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
         description = label(raw["description"], 160) if "description" in raw else ""
-        return "quadrant", {}, {}, [], title, source, description, axes, cells
+        return "quadrant", {}, {}, [], title, source, description, axes, cells, set()
     mode = raw["layout"]
     key = "layers" if mode == "layered" else "groups"
     extra = {"phases"} if mode == "swimlane" else set()
     if raw.keys() - {"layout", "title", key, "nodes", "edges", "source", "description"} - extra:
         raise UserError("E_STRUCTURE", "结构包含未定义的顶层字段。")
     sections = {}
-    for section in items(raw, key, 5, {"id", "label"}):
+    boundaries = set()
+    for section in items(raw, key, 5, {"id", "label"}, optional_extra={"boundary"}):
         token = identifier(section["id"])
         if token in sections:
             raise UserError("E_STRUCTURE", "分区 ID 须唯一。")
         sections[token] = label(section["label"], 16)
+        if section.get("boundary"):
+            boundaries.add(token)
     phases, placement = {}, {}
     if mode == "swimlane":
         for phase in items(raw, "phases", 5, {"id", "label"}):
@@ -95,7 +145,7 @@ def parse(raw):
     title = label(raw.get("title"), 64)
     source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
     description = label(raw["description"], 160) if "description" in raw else ""
-    return mode, sections, nodes, edges, title, source, description, phases, placement
+    return mode, sections, nodes, edges, title, source, description, phases, placement, boundaries
 
 
 def wrap_node(text):
@@ -186,7 +236,7 @@ def draw_quadrant(plt, axes, cells, title):
     return fig, ax, texts, edge_texts
 
 
-def draw(plt, mode, sections, nodes, edges):
+def draw(plt, mode, sections, nodes, edges, boundaries=()):
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
@@ -204,8 +254,14 @@ def draw(plt, mode, sections, nodes, edges):
     texts = []
     for row, (section, title) in enumerate(sections.items()):
         top = row * U(step) + U(0.25)
-        ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96), facecolor="#f4f3ef",
-                               edgecolor="#d5d3cc", linewidth=0.65))
+        if section in boundaries:
+            # 域外主体／制度边界：虚线框 + 更浅底色，与域内实线框形成双编码
+            ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96),
+                                   facecolor="#fbfbfa", edgecolor="#8c8c8c",
+                                   linewidth=0.85, linestyle=(0, (4, 2.4))))
+        else:
+            ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96), facecolor="#f4f3ef",
+                                   edgecolor="#d5d3cc", linewidth=0.65))
         ax.text(U(0.35), top + U(0.48), wrap_node(title), ha="left", va="center", fontsize=9)
         section_nodes = [token for token, data in nodes.items() if data[0] == section]
         for column, token in enumerate(section_nodes):
@@ -321,10 +377,16 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input")
+    parser.add_argument("input", nargs="?", help="框架结构 JSON；使用 --emit-preset 时可省略")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--figure-number", type=int)
     parser.add_argument("--svg-only", action="store_true")
+    parser.add_argument("--dpi", type=int, default=300, choices=(200, 300, 600),
+                        help="位图导出分辨率，默认 300；投稿需高清可选 600")
+    parser.add_argument("--self-check-mm", dest="self_check_mm", type=float, default=0,
+                        help="额外输出按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
+    parser.add_argument("--emit-preset", choices=tuple(PRESETS), default=None,
+                        help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti/fangsong/kaiti/auto；数字西文固定 Times New Roman")
@@ -349,10 +411,23 @@ def main():
         print(f"E_OPTION  样式参数无效：{exc}", file=sys.stderr)
         return 2
 
+    if not args.emit_preset and not args.input:
+        print("E_OPTION  需要提供结构 JSON，或使用 --emit-preset 生成骨架。", file=sys.stderr)
+        return 2
+    if args.emit_preset:
+        out_dir = local_path(args.out_dir if args.out_dir else ".")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / ("preset_" + args.emit_preset + ".json")
+        path.write_text(json.dumps(PRESETS[args.emit_preset], ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+        print("OK", path.relative_to(local_path(".")).as_posix())
+        return 0
+
     def action(checked):
         _, headers, raw = read_data(args.input)
         checked([dict.fromkeys(headers or ()), raw])
-        mode, sections, nodes, edges, title, source, description, phases, placement = parse(raw)
+        (mode, sections, nodes, edges, title, source, description,
+         phases, placement, boundaries) = parse(raw)
         checked([], actual_template="framework_" + mode)
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
@@ -373,7 +448,7 @@ def main():
         elif mode == "swimlane":
             fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
         else:
-            fig, ax, texts, edge_texts = draw(plt, mode, sections, nodes, edges)
+            fig, ax, texts, edge_texts = draw(plt, mode, sections, nodes, edges, boundaries)
         apply_font_scale(fig, args.font_scale)
         fit_to_print_width(fig, args.print_width_mm)
         try:
@@ -428,8 +503,11 @@ def main():
             else:
                 description = description or "本图分组列出材料确认的要点。"
             with output_directory(args.out_dir, checked) as destination:
-                export(fig, destination, "framework", png=not args.svg_only)
+                export(fig, destination, "framework", png=not args.svg_only, dpi=args.dpi)
                 text_audit(fig, destination, "framework", args.svg_text_mode)
+                self_check_info = (self_check_preview(fig, destination, args.self_check_mm,
+                                                      max(args.dpi, 300))
+                                   if args.self_check_mm else None)
                 (destination / "caption.md").write_text(
                     f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
                 size_report = print_size_report(fig, args.print_width_mm)
@@ -444,6 +522,7 @@ def main():
                     "font_scale_applied": fitted, "print_size": size_report,
                     "svg_text_mode": args.svg_text_mode,
                     "nodes": len(nodes), "edges": len(edges), "description": description,
+                "boundaries": sorted(boundaries),
                     "relations": [{"from": start, "to": end,
                                    **({"label": relation} if relation else {})}
                                   for start, end, relation in edges],
@@ -456,6 +535,8 @@ def main():
                     manifest["placements"] = {
                         node: {"role": sections[sec], "phase": phases[placement[node]]}
                         for node, (sec, _text) in nodes.items()}
+                if self_check_info:
+                    manifest["self_check"] = self_check_info
                 (destination / "framework_summary.json").write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 files = sorted(item.name for item in destination.iterdir())

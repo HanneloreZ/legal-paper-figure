@@ -61,6 +61,16 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 --svg-text-mode none|path                # 真文字可编辑 / 字形轮廓归档
 ```
 
+--palette-preset cprint|coolink       # 命名色阶：C 刊黑白灰 / 低饱和冷墨蓝
+--dpi 600                             # 高清位图（默认 300）
+--self-check-mm 155                   # 另存实寸预览 self_check.png，Word 1:1 目检字号
+--emit-preset triad-dual-track        # 先生成构型骨架 JSON（三极双轨 / 顶冠双列·外环）
+```
+
+结构 JSON 中给分区加 `"boundary": true`，可把域外主体渲染成虚线框，与域内实线框形成双编码。
+
+不会命令行时可用参数工作台：`python scripts/build_workbench.py --out workbench.html`，在浏览器里用下拉选构型、字号档、色阶、版芯宽与虚线域，导出 `chart.json` / `style.json` 并复制渲染命令。**工作台只生成参数，不绘图**——图形始终由 Python 脚本确定性渲染。
+
 单元素微调：直接在 Word（2016+ 可插入 SVG）、Illustrator 或 Inkscape 中打开 SVG，节点与图层均为独立可编辑对象。数值与口径变更请改数据或参数后复渲染，不要手改图内数字。
 
 ## 印刷有效字号（重要）
