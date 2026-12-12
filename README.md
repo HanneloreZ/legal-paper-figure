@@ -46,7 +46,12 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 
 # 5. 交付核对（输出 delivery_check.json 与 核对清单.md，退出码 0 = 自动项全通过）
 python skills/legal-paper-figure/scripts/delivery_check.py out/layer
+
+# 6. 整篇批量：一张清单出全套图，统一风格并汇总核对表
+python skills/legal-paper-figure/scripts/render_batch.py 配图清单.csv --style style.json --out-dir out/全篇
 ```
+
+清单每行描述一张图：图号、图型、标题、数据/结构文件、列名、占比与横向排序开关、来源三要素，以及**建议插入位置（章节锚点）**和**该图回答什么问题**。脚本逐图渲染、逐图核对，最后汇总 `全篇核对表.md`。
 
 ## 后期编辑（无需重写 prompt）
 
