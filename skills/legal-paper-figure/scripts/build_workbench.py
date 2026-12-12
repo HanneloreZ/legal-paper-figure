@@ -120,7 +120,11 @@ HTML = """<!DOCTYPE html>
   <div><label>中文字体风格</label><select id="cjk">__CJK_OPTIONS__</select></div>
   <div><label>字号档位</label><select id="fontScale">__FONT_OPTIONS__</select></div>
   <div><label>色阶</label><select id="ramp">__RAMP_OPTIONS__</select></div>
-  <div><label>自定义色板（可留空）</label><input type="text" id="palette" placeholder="#1f1f1f,#595959,#999999"></div>
+  <div><label>自定义色板（填了则覆盖色阶）</label><input type="text" id="palette" placeholder="#1f1f1f,#595959,#999999"></div>
+  <div><label>图号 --figure-number</label><input type="text" id="figNo" placeholder="留空＝排版时再编号"></div>
+  <div><label>版面宽度</label><select id="width"><option value="wide">通栏（默认）</option><option value="single">单栏</option></select></div>
+  <div><label>计数方式</label><select id="countRows"><option value="off">按数值列求和</option><option value="on">每行计一个观察单位</option></select></div>
+  <div><label>西文缺 Times 时</label><select id="latinFallback"><option value="off">阻断并提示装字体</option><option value="on">允许回退（须复核）</option></select></div>
   <div><label>目标版芯宽</label><select id="widthMm">__WIDTH_OPTIONS__</select></div>
   <div><label>位图分辨率</label><select id="dpi">
     <option value="300">300 DPI（默认）</option><option value="600">600 DPI（高清）</option></select></div>
@@ -174,6 +178,7 @@ function styleObj() {
     cjk_style: el("cjk").value,
     font_scale: parseFloat(el("fontScale").value),
     palette_preset: el("ramp").value,
+    palette: el("palette").value.trim(),
     print_width_mm: parseFloat(el("widthMm").value),
     dpi: parseInt(el("dpi").value, 10),
     svg_text_mode: el("svgMode").value,
@@ -186,9 +191,14 @@ function styleObj() {
 function command() {
   const s = styleObj();
   const out = el("outDir").value || "out/图";
-  const common = ` --print-width-mm ${s.print_width_mm} --dpi ${s.dpi} --font-scale ${s.font_scale}` +
+  let common = ` --print-width-mm ${s.print_width_mm} --dpi ${s.dpi} --font-scale ${s.font_scale}` +
     ` --cjk-style ${s.cjk_style} --svg-text-mode ${s.svg_text_mode} --out-dir ${out}`;
+  common += s.palette ? ` --palette "${s.palette}"` : ` --palette-preset ${s.palette_preset}`;
   if (el("selfCheck").value === "on") common += ` --self-check-mm ${s.print_width_mm}`;
+  if (el("figNo").value.trim()) common += ` --figure-number ${el("figNo").value.trim()}`;
+  if (el("width").value === "single") common += " --width single";
+  if (el("countRows").value === "on") common += " --count-rows";
+  if (el("latinFallback").value === "on") common += " --allow-latin-fallback";
   if (el("kind").value === "framework") {
     return `python scripts/render_framework_svg.py chart.json${common}`;
   }
@@ -213,7 +223,6 @@ function command() {
   if (extra === "totals") cmd += " --show-totals";
   if (el("focus").value.trim()) cmd += ` --focus ${el("focus").value.trim()}`;
   if (el("focusX").value.trim()) cmd += ` --focus-x ${el("focusX").value.trim()}`;
-  if (el("figNo").value.trim()) cmd += ` --figure-number ${el("figNo").value.trim()}`;
   if (el("source").value.trim()) cmd += ` --source "${el("source").value.trim()}"`;
   if (el("period").value.trim()) cmd += ` --period "${el("period").value.trim()}"`;
   if (el("scope").value.trim()) cmd += ` --scope "${el("scope").value.trim()}"`;
@@ -257,7 +266,8 @@ function copyPre() { navigator.clipboard.writeText(preflight()).then(() => alert
 el("kind").addEventListener("change", syncTemplates);
 ["template", "cjk", "fontScale", "ramp", "widthMm", "dpi", "selfCheck", "svgMode", "boundary",
  "percent", "horizontal", "sort", "multiples", "values", "extras", "xCol", "yCol", "gCol",
- "dataFile", "unit", "title", "source", "period", "scope", "focus", "focusX", "figNo", "palette"]
+ "dataFile", "unit", "title", "source", "period", "scope", "focus", "focusX", "figNo",
+ "palette", "width", "countRows", "latinFallback"]
   .forEach(id => el(id).addEventListener("change", refresh));
 syncTemplates();
 loadPreset();
@@ -286,14 +296,44 @@ def read_headers(path):
         return [c.strip() for c in next(csv.reader(f, delimiter=sep), [])]
 
 
-def options(headers):
+def classify(path):
+    """按样例值把列分成数值列与类别列，用于给 x/y/group 合理默认值。"""
+    if not path or not Path(path).exists():
+        return [], []
+    sep = "\t" if Path(path).suffix.lower() == ".tsv" else ","
+    with Path(path).open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f, delimiter=sep)
+        headers = [c.strip() for c in next(reader, [])]
+        samples = list(zip(*[next(reader, []) for _ in range(20)])) if headers else []
+    numeric, categorical = [], []
+    for index, name in enumerate(headers):
+        column = [row[index] for row in samples if index < len(row)]
+        def is_num(value):
+            try:
+                float(str(value).replace(",", ""))
+                return True
+            except ValueError:
+                return False
+        hits = sum(is_num(v) for v in column)
+        (numeric if column and hits >= max(1, len(column) * 0.8) else categorical).append(name)
+    return numeric, categorical
+
+
+def options(headers, selected=None):
     if not headers:
         return '<option value="">（未读取到列名，请手填）</option>'
-    return "\n".join(f'    <option value="{h}">{h}</option>' for h in headers)
+    return "\n".join(
+        f'    <option value="{h}"{" selected" if h == selected else ""}>{h}</option>'
+        for h in headers)
 
 
 def build(out, data_file, preview, presets):
     headers = read_headers(data_file)
+    numeric, categorical = classify(data_file)
+    year_like = next((h for h in categorical if h in {"年份", "年度", "日期"}), categorical[0] if categorical else "")
+    x_default = year_like
+    y_default = numeric[0] if numeric else (categorical[-1] if categorical else "")
+    g_default = next((h for h in categorical if h != x_default), "")
     preview_block = ""
     if preview and Path(preview).exists():
         target = Path(out).with_name("workbench_preview.png")
@@ -306,9 +346,9 @@ def build(out, data_file, preview, presets):
 
     html = (HTML
             .replace("__DATA_FILE__", data_file or "")
-            .replace("__X_OPTIONS__", options(headers))
-            .replace("__Y_OPTIONS__", options(headers))
-            .replace("__G_OPTIONS__", options(headers))
+            .replace("__X_OPTIONS__", options(headers, x_default))
+            .replace("__Y_OPTIONS__", options(headers, y_default))
+            .replace("__G_OPTIONS__", options(headers, g_default))
             .replace("__CJK_OPTIONS__", "".join(f'<option value="{v}">{t}</option>' for v, t in CJK))
             .replace("__FONT_OPTIONS__", "".join(f'<option value="{v}">{t}</option>' for v, t in FONTS))
             .replace("__RAMP_OPTIONS__", "".join(f'<option value="{v}">{t}</option>' for v, t in RAMPS))
