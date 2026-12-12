@@ -524,7 +524,8 @@ def main():
                         f"{size_report['min_font_pt_at_target']}pt，低于 9pt 阅读下限。"
                         "建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。")
                 manifest = {
-                    "chart_type": "framework_" + mode, "fonts": details,
+                    "chart_type": "framework_" + mode, "title": title, "source": source,
+                "fonts": details,
                     "cjk_style": args.cjk_style, "font_scale": args.font_scale,
                     "font_scale_applied": fitted, "font_floor_bumped": font_floor,
                 "print_size": size_report,

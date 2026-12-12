@@ -968,6 +968,7 @@ def main():
         fit_to_print_width(fig, args.print_width_mm)
         summary["font_floor_bumped"] = enforce_min_font(fig, args.min_font_pt)
         try:
+            summary["title"] = title
             summary["fonts"] = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             summary["print_size"] = print_size_report(fig, args.print_width_mm)
             summary["theme"] = args.theme

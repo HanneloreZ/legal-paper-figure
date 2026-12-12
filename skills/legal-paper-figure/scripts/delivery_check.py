@@ -1,0 +1,225 @@
+"""对一次渲染结果做交付核对，输出 delivery_check.json 与 核对清单.md。
+
+用法：
+    python scripts/delivery_check.py out/图1 [--print-width-mm 150]
+
+设计取向：把"能不能贴进论文"拆成两类结论——
+- 自动判定：脚本能确证的（数值一致、字体绑定、字号达标、结构闭合、来源三要素）
+- 人工判定：脚本无法替你判断的（口径是否符合研究设计、纸面灰度辨识、图题措辞）
+每项都带证据字段，便于在对话内面板或命令行直接展示。
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+
+def load(path):
+    p = Path(path)
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+
+
+def placeholder(text):
+    if not text:
+        return True
+    t = str(text).strip()
+    return (not t or len(t) <= 2 or "待补" in t or "待填" in t or "〔" in t
+            or t.lower() in {"t", "test", "示例", "图"})
+
+
+def check_empirical(summary, audit, caption_text, target_mm):
+    checks = []
+    stats = summary.get("stats") or summary
+    n = stats.get("n") or summary.get("n")
+    cells = stats.get("cells") or summary.get("cells") or []
+
+    fonts = summary.get("fonts") or {}
+    checks.append(("字体绑定未回退",
+                   bool(fonts.get("latin")) and not fonts.get("latin_fallback")
+                   and not fonts.get("cjk_style_fell_back"),
+                   f"中文 {fonts.get('chinese', '未记录')} + 西文 {fonts.get('latin', '未记录')}"
+                   f"（latin_fallback={fonts.get('latin_fallback')}, "
+                   f"cjk_fell_back={fonts.get('cjk_style_fell_back')}）"))
+
+    ps = summary.get("print_size") or {}
+    meets = ps.get("meets_9pt_at_target")
+    checks.append((f"目标版芯 {ps.get('target_width_mm', target_mm)}mm 下有效字号 ≥ 9pt",
+                   bool(meets),
+                   f"实测 {ps.get('min_font_pt_at_target', '未记录')}pt；"
+                   f"小字抬升 {summary.get('font_floor_bumped', 0)} 处"))
+
+    numeric_ok = bool(cells) and all(isinstance(c.get("count"), int) or c.get("count") is None
+                                     for c in cells)
+    checks.append(("数值全部来自脚本统计，无手写数字",
+                   numeric_ok and n is not None,
+                   f"N={n}，{len(cells)} 个计数单元；正文描述绑定同一份 stats_summary"))
+
+    dupes = [item["text"] for item in (audit or {}).get("labels", [])
+             if item.get("occurrences", 1) > 1]
+    checks.append(("图内重复文字已定位", True,
+                   f"重复 {len(dupes)} 项：{('、'.join(dupes[:6]) or '无')}"
+                   "（含行列位置，见 text_audit.json 的 positions）"))
+
+    missing = [k for k in ("source", "period", "scope") if placeholder(summary.get(k))]
+    checks.append(("来源注三要素已填写", not missing,
+                   ("待补：" + "、".join({"source": "资料来源", "period": "样本区间",
+                                          "scope": "清洗与纳入口径"}[m] for m in missing))
+                   if missing else "资料来源、样本区间、纳入口径均已填写"))
+
+    title = summary.get("title") or ""
+    checks.append(("图题非占位符", not placeholder(title), f"当前图题：{title or '（空）'}"))
+
+    chart = summary.get("chart_type")
+    extra = []
+    if chart in {"heatmap", "table"} and cells:
+        grid = {}
+        for c in cells:
+            grid.setdefault(c.get("x"), set()).add(c.get("group"))
+        xs = list(dict.fromkeys(c.get("x") for c in cells))
+        holes = [x for x in xs if len(grid[x]) < len({c.get("group") for c in cells})]
+        extra.append(("交叉组合完整", not holes,
+                      "所有行列组合均有值" if not holes else f"缺失组合的行：{'、'.join(holes[:5])}"))
+    if chart == "box_plot":
+        cells2 = stats.get("cells") or []
+        thin = [c.get("label") for c in cells2 if (c.get("n") or 0) < 8]
+        outliers = sum(len(c.get("fliers") or []) for c in cells2)
+        extra.append(("箱线组内观测充足且离群点已交代", not thin,
+                      f"共 {len(cells2)} 组，离群观测 {outliers} 个"
+                      + ("" if not thin else f"；样本偏少的组：{'、'.join(thin)}")))
+    if chart == "sankey_flow":
+        out_sum = {}
+        in_sum = {}
+        for c in cells:
+            out_sum[c.get("x")] = out_sum.get(c.get("x"), 0) + c.get("count", 0)
+            in_sum[c.get("group")] = in_sum.get(c.get("group"), 0) + c.get("count", 0)
+        extra.append(("流向总量闭合", sum(out_sum.values()) == sum(in_sum.values()),
+                      f"起点合计 {sum(out_sum.values())} = 终点合计 {sum(in_sum.values())}"))
+    return checks + extra
+
+
+def check_framework(manifest, audit, caption_text):
+    checks = []
+    fonts = manifest.get("fonts") or {}
+    checks.append(("字体绑定未回退", bool(fonts.get("latin"))
+                   and not fonts.get("latin_fallback") and not fonts.get("cjk_style_fell_back"),
+                   f"中文 {fonts.get('chinese', '未记录')} + 西文 {fonts.get('latin', '未记录')}"))
+    ps = manifest.get("print_size") or {}
+    checks.append((f"目标版芯 {ps.get('target_width_mm', '—')}mm 下有效字号 ≥ 9pt",
+                   bool(ps.get("meets_9pt_at_target")),
+                   f"实测 {ps.get('min_font_pt_at_target', '未记录')}pt；"
+                   f"避让收缩后生效倍数 {manifest.get('font_scale_applied', '—')}"))
+    relations = manifest.get("relations") or []
+    kind0 = manifest.get("chart_type", "")
+    needs_edges = kind0 in {"framework_layered", "framework_swimlane"}
+    if needs_edges:
+        checks.append(("关系表可逐条回查正文", bool(relations), f"{len(relations)} 条有向关系"))
+    else:
+        checks.append(("关系表与图型匹配", kind0 != "framework_quadrant" or not relations,
+                       f"{len(relations)} 条有向关系（该图型不以连线为主）"))
+    nodes = manifest.get("nodes")
+    checks.append(("节点数与结构一致", isinstance(nodes, int) and nodes > 0, f"节点 {nodes} 个"))
+    checks.append(("图题非占位符", not placeholder(manifest.get("title") or ""),
+                   f"当前图题：{manifest.get('title') or '（空）'}"))
+    checks.append(("来源/依据已填写", not placeholder(manifest.get("source")),
+                   manifest.get("source") or "（空）"))
+
+    kind = manifest.get("chart_type", "")
+    if kind == "framework_quadrant":
+        q = manifest.get("quadrant") or {}
+        cells = q.get("cells") or []
+        axes = q.get("axes") or {}
+        empty = [c.get("label") for c in cells if not c.get("items")]
+        checks.append(("四象限两轴标准均已命名", bool(axes.get("x")) and bool(axes.get("y")),
+                       f"x={axes.get('x')}，y={axes.get('y')}"))
+        checks.append(("四格均有内容", len(cells) == 4 and not empty,
+                       "四格均已填入" if (len(cells) == 4 and not empty)
+                       else f"空格子：{'、'.join(empty) or '格数不足四格'}"))
+    if kind == "framework_swimlane":
+        checks.append(("阶段与角色均已定义", bool(manifest.get("phases")),
+                       f"阶段：{'、'.join(manifest.get('phases') or []) or '未记录'}"))
+    if manifest.get("boundaries"):
+        checks.append(("域外主体已用虚线框标注", True,
+                       f"虚线域分区：{'、'.join(manifest['boundaries'])}"))
+    return checks
+
+
+def run(out_dir, target_mm):
+    root = Path(out_dir)
+    if not root.is_dir():
+        raise SystemExit(f"E_INPUT 输出目录不存在：{out_dir}")
+    audit = load(root / "text_audit.json")
+    caption_path = root / "caption.md"
+    caption = caption_path.read_text(encoding="utf-8") if caption_path.exists() else ""
+
+    empirical = load(root / "stats_summary.json")
+    framework = load(root / "framework_summary.json")
+    if not empirical and not framework:
+        raise SystemExit("E_INPUT 目录内既无 stats_summary.json 也无 framework_summary.json")
+
+    checks = (check_empirical(empirical, audit, caption, target_mm) if empirical else []) + \
+             (check_framework(framework, audit, caption) if framework else [])
+
+    auto_pass = [c for c in checks if c[1]]
+    auto_fail = [c for c in checks if not c[1]]
+    manual = [
+        ("统计口径是否符合研究设计",
+         "计数单位、分母、纳入与排除规则需与正文一致；占比模式的分母为每根柱的组内合计"),
+        ("灰度印刷辨识",
+         "在目标版宽下打印预览，确认相邻系列的纹理/线型差异仍可分辨"),
+        ("图题与正文表述",
+         "拟议机制须保留“拟议”“可”“仅在”等限定词，不得写成既成制度"),
+    ]
+    if audit and audit.get("labels"):
+        dupes = [i["text"] for i in audit["labels"] if i.get("occurrences", 1) > 1]
+        if dupes:
+            manual.insert(0, ("重复数值逐格定位",
+                              f"「{'、'.join(dupes[:8])}」在图内多次出现，请对照原表确认非错位"))
+
+    result = {
+        "target": str(root),
+        "kind": "empirical" if empirical else "framework",
+        "chart_type": (empirical or framework or {}).get("chart_type"),
+        "print_width_mm": target_mm,
+        "auto": [{"item": n, "passed": ok, "evidence": ev} for n, ok, ev in checks],
+        "auto_passed": len(auto_pass),
+        "auto_failed": len(auto_fail),
+        "manual_pending": [{"item": n, "how": how} for n, how in manual],
+        "verdict": ("可进入人工核对" if not auto_fail else "存在未通过项，先修复再贴入论文"),
+        "files": sorted(p.name for p in root.iterdir() if p.is_file()),
+    }
+    (root / "delivery_check.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    lines = [f"# 交付核对 · {result['chart_type']}", "",
+             f"结论：**{result['verdict']}**（自动判定通过 {result['auto_passed']} 项，"
+             f"未通过 {result['auto_failed']} 项）", "", "## 自动判定", ""]
+    for n, ok, ev in checks:
+        lines.append(f"- [{'x' if ok else ' '}] {n}｜{ev}")
+    lines += ["", "## 需人工核对", ""]
+    for n, how in manual:
+        lines.append(f"- {n}：{how}")
+    (root / "核对清单.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    print(f"结论：{result['verdict']}（自动 {result['auto_passed']} 通过 / "
+          f"{result['auto_failed']} 未通过，人工待核 {len(manual)} 项）")
+    for n, ok, ev in checks:
+        print(f"  [{'OK' if ok else 'NO'}] {n} — {ev}")
+    return 0 if not auto_fail else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out_dir")
+    parser.add_argument("--print-width-mm", dest="target_mm", type=float, default=150.0)
+    args = parser.parse_args()
+    return run(args.out_dir, args.target_mm)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -22,7 +22,7 @@
 
 **输入端接口**：接受论文草稿/段落、脱敏 CSV/TSV、结构 JSON，也接受自然语言、bullet points 或一张成熟样图作样板（仅提取样式特征，不读取样图数据）。
 
-**输出端**：可编辑分层 SVG + 300 DPI PNG 终稿 + `caption.md`（图题/来源注/正文描述）+ `stats_summary.json` / `framework_summary.json`（数值、字体绑定与印刷有效字号审计）+ `text_audit.json`（图内文字逐条校对清单，含出现次数与位置）。
+**输出端**：可编辑分层 SVG + 300 DPI PNG 终稿 + `caption.md`（图题/来源注/正文描述）+ `stats_summary.json` / `framework_summary.json`（数值、字体绑定与印刷有效字号审计）+ `text_audit.json`（图内文字逐条校对清单，含出现次数与位置）+ `delivery_check.json` / `核对清单.md`（交付核对）。
 
 ## 快速开始
 
@@ -43,6 +43,9 @@ python skills/legal-paper-figure/scripts/render_empirical_chart.py \
 # 4. 渲染框架图
 python skills/legal-paper-figure/scripts/render_framework_svg.py \
   examples/sample_review_framework.json --out-dir out/layer
+
+# 5. 交付核对（输出 delivery_check.json 与 核对清单.md，退出码 0 = 自动项全通过）
+python skills/legal-paper-figure/scripts/delivery_check.py out/layer
 ```
 
 ## 后期编辑（无需重写 prompt）
