@@ -69,7 +69,17 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 
 结构 JSON 中给分区加 `"boundary": true`，可把域外主体渲染成虚线框，与域内实线框形成双编码。
 
-不会命令行时可用参数工作台：`python scripts/build_workbench.py --out workbench.html`，在浏览器里用下拉选构型、字号档、色阶、版芯宽与虚线域，导出 `chart.json` / `style.json` 并复制渲染命令。**工作台只生成参数，不绘图**——图形始终由 Python 脚本确定性渲染。
+### 参数工作台
+
+不会命令行时，运行：
+
+```bash
+python scripts/build_workbench.py --out workbench.html --data 你的表.csv --preview out/图1/chart.png
+```
+
+页面提供 12 种图型/构型、CSV 列名下拉、读数标注（占比/横向排序/柱顶数值/中位数/热力分档/桑基合计/图注关注类别）、版式与印刷（中文字体、字号档、色阶、版芯宽、DPI、实寸自检）与来源口径设置，一键导出 `chart.json` / `style.json` 并复制渲染命令。
+
+**工作台只生成参数，不绘图**——页面内不含任何绘图代码（无 `getContext`/`drawImage`/动态 SVG 拼接），图形始终由 Python 脚本确定性渲染；`--preview` 展示的也是 Python 的产物。
 
 单元素微调：直接在 Word（2016+ 可插入 SVG）、Illustrator 或 Inkscape 中打开 SVG，节点与图层均为独立可编辑对象。数值与口径变更请改数据或参数后复渲染，不要手改图内数字。
 

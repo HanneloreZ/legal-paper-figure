@@ -358,6 +358,8 @@ def summarize(rows, args):
         raise UserError("E_LAYOUT", "标签或系列过多，请拆图或按有依据的口径合并。")
     if args.horizontal and chart not in {"grouped_bar", "stacked_bar"}:
         raise UserError("E_OPTION", "--horizontal 仅用于分组柱与堆叠柱。")
+    if args.sort != "none" and not args.horizontal:
+        raise UserError("E_OPTION", "--sort 仅配合 --horizontal 生效；纵向柱请改用 --small-multiples 或先排序数据。")
     if chart == "table" and (args.percent or args.count_rows):
         raise UserError("E_OPTION", "对照表用频数呈现，不支持 --percent 与 --count-rows。")
     if args.percent and chart != "stacked_bar":
@@ -778,11 +780,15 @@ def caption(args, title, unit, summary):
 
         focus_group = getattr(args, "focus", None)
         focus_x = getattr(args, "focus_x", None)
+        single_dim = not args.group_col or chart == "pie"
+        if single_dim and focus_group is not None:
+            focus_x, focus_group = focus_group, None  # 单维图里关注点即类别本身
         candidates = [item for item in summary["cells"]
                       if (focus_group is None or item["group"] == focus_group)
                       and (focus_x is None or item["x"] == focus_x)]
         if not candidates:
-            known = "、".join(sorted({item["group"] for item in summary["cells"]}))
+            known = "、".join(sorted({(item["group"] if focus_group is not None else item["x"])
+                                     for item in summary["cells"]}))
             raise UserError("E_OPTION",
                             f"指定的关注类别在数据中不存在，可选值：{known}。")
         cell = (max(candidates, key=compare_value) if focus_group is None and focus_x is None
