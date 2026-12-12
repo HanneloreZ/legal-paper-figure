@@ -33,8 +33,13 @@ def identifier(value):
 
 
 def parse(raw):
-    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane"):
-        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance 或 swimlane。")
+    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane", "quadrant"):
+        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance、swimlane 或 quadrant。")
+    if raw["layout"] == "quadrant":
+        axes, cells, title = parse_quadrant(raw)
+        source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
+        description = label(raw["description"], 160) if "description" in raw else ""
+        return "quadrant", {}, {}, [], title, source, description, axes, cells
     mode = raw["layout"]
     key = "layers" if mode == "layered" else "groups"
     extra = {"phases"} if mode == "swimlane" else set()
@@ -121,6 +126,64 @@ def set_wrap_metrics(mode, phase_count, print_width_mm, font_scale):
     box_mm = (1.70 / span) * print_width_mm  # 与边界校验使用同一内框宽度
     glyph_mm = 9.5 * font_scale * 0.3528  # 中文字宽约等于字号
     WRAP_CHARS = max(3, int(box_mm / glyph_mm))
+
+
+
+def parse_quadrant(raw):
+    """四象限分类矩阵：两个可复核的维度交叉，把论证对象归入四格。"""
+    axes = raw.get("axes")
+    cells = raw.get("cells")
+    if not isinstance(axes, dict) or set(axes) != {"x", "y"}:
+        raise UserError("E_STRUCTURE", "quadrant 需要 axes 含 x 与 y 两项。")
+    for axis in axes.values():
+        if not {"label", "low", "high"} <= set(axis) or set(axis) - {"label", "low", "high"}:
+            raise UserError("E_STRUCTURE", "每个轴须提供 label、low、high。")
+    if not isinstance(cells, list) or len(cells) != 4:
+        raise UserError("E_STRUCTURE", "quadrant 需要恰好四个 cells。")
+    parsed = []
+    for cell in cells:
+        if not {"id", "label", "items"} <= set(cell) or set(cell) - {"id", "label", "items"}:
+            raise UserError("E_STRUCTURE", "每个象限须有 id、label 与 items。")
+        items_list = cell["items"]
+        if not isinstance(items_list, list) or not 1 <= len(items_list) <= 4:
+            raise UserError("E_STRUCTURE", "每个象限的 items 须为 1 至 4 项。")
+        parsed.append((identifier(cell["id"]), label(cell["label"], 14),
+                       [label(text, 18) for text in items_list]))
+    if raw.keys() - {"layout", "title", "axes", "cells", "source", "description"}:
+        raise UserError("E_STRUCTURE", "结构包含未定义的顶层字段。")
+    return axes, parsed, label(raw.get("title"), 64)
+
+
+def draw_quadrant(plt, axes, cells, title):
+    """绘制 2×2 矩阵：浅灰交替底色、居中坐标轴与端点标签，象限内列出条目。"""
+    from matplotlib.patches import Rectangle, FancyArrow
+
+    fig, ax = plt.subplots(figsize=(8.0, 6.2))
+    fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.06)
+    ax.set(xlim=(0, 10), ylim=(0, 10))
+    ax.axis("off")
+    shades = ("#f4f3ef", "#ffffff", "#ffffff", "#f4f3ef")
+    order = {"q1": (0, 5), "q2": (5, 5), "q3": (0, 0), "q4": (5, 0)}
+    texts = []
+    for index, (cell_id, cell_label, items) in enumerate(cells):
+        x0, y0 = order.get(cell_id, (0 if index % 2 == 0 else 5, 5 if index < 2 else 0))
+        ax.add_patch(Rectangle((x0, y0), 5, 5, facecolor=shades[index],
+                               edgecolor="#d5d3cc", linewidth=0.7))
+        texts.append(ax.text(x0 + 2.5, y0 + 4.35, cell_label, ha="center", va="center",
+                             fontsize=10.5, color=INK, fontweight="bold"))
+        for row, item in enumerate(items):
+            texts.append(ax.text(x0 + 0.45, y0 + 3.5 - row * 0.78, "· " + item,
+                                 ha="left", va="center", fontsize=9.5, color=INK))
+    ax.plot([5, 5], [0.15, 9.85], color=INK, linewidth=1.0, zorder=4)
+    ax.plot([0.15, 9.85], [5, 5], color=INK, linewidth=1.0, zorder=4)
+    ax.annotate(axes["y"]["high"], xy=(5.2, 9.6), fontsize=9, color="#595959", va="top")
+    ax.annotate(axes["y"]["low"], xy=(5.2, 0.5), fontsize=9, color="#595959", va="bottom")
+    ax.annotate(axes["x"]["low"], xy=(0.2, 4.75), fontsize=9, color="#595959", ha="left", va="top")
+    ax.annotate(axes["x"]["high"], xy=(9.8, 4.75), fontsize=9, color="#595959", ha="right", va="top")
+    texts.append(ax.text(5, 9.95, axes["y"]["label"], ha="center", va="bottom", fontsize=9.5, color=INK))
+    texts.append(ax.text(5, 0.02, axes["x"]["label"], ha="center", va="top", fontsize=9.5, color=INK))
+    edge_texts = []
+    return fig, ax, texts, edge_texts
 
 
 def draw(plt, mode, sections, nodes, edges):
@@ -295,7 +358,19 @@ def main():
             raise UserError("E_OPTION", "图号须为正整数。")
         plt = plotting(args.svg_text_mode)
         set_wrap_metrics(mode, len(phases) if phases else 3, args.print_width_mm, args.font_scale)
-        if mode == "swimlane":
+        quadrant_payload = None
+        if mode == "quadrant":
+            # parse() 把 axes 与 cells 放在 phases / placement 位上返回
+            axes_spec, quadrant_cells = phases, placement
+            fig, ax, texts, edge_texts = draw_quadrant(plt, axes_spec, quadrant_cells, title)
+            nodes = {cell_id: ("q", cell_label) for cell_id, cell_label, _ in quadrant_cells}
+            edges = []
+            sections, phases, placement = {}, {}, {}
+            quadrant_payload = {
+                "axes": {name: axes_spec[name]["label"] for name in ("x", "y")},
+                "cells": [{"id": cell_id, "label": cell_label, "items": cell_items}
+                          for cell_id, cell_label, cell_items in quadrant_cells]}
+        elif mode == "swimlane":
             fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
         else:
             fig, ax, texts, edge_texts = draw(plt, mode, sections, nodes, edges)
@@ -307,6 +382,13 @@ def main():
             renderer = fig.canvas.get_renderer()
 
             def overflow():
+                if mode == "quadrant":
+                    # 四象限没有节点框，只需保证文字仍在画布内且不与标题重叠
+                    for item in texts:
+                        extent = item.get_window_extent(renderer)
+                        if not all(fig.bbox.contains(*point) for point in extent.get_points()):
+                            return True
+                    return False
                 origin = ax.transData.transform((0, 0))
                 corner = ax.transData.transform((U(1.70), U(0.65)))
                 for item in texts:
@@ -337,10 +419,14 @@ def main():
                                 f"在 {args.print_width_mm:g}mm 版宽下仍溢出：请缩短节点或关系标签、"
                                 "减少节点数量，或拆分为两图。")
             prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
-            description = description or (
-                "本图按所列层次展示审查节点及其适用顺序。"
-                if mode == "layered" else "本图分组列出材料确认的要点。"
-            )
+            if mode == "layered":
+                description = description or "本图按所列层次展示审查节点及其适用顺序。"
+            elif mode == "quadrant":
+                description = description or (
+                    f"本图以{quadrant_payload['axes']['x']}与{quadrant_payload['axes']['y']}"
+                    "两项标准交叉分类，各格条目按正文论证归入。")
+            else:
+                description = description or "本图分组列出材料确认的要点。"
             with output_directory(args.out_dir, checked) as destination:
                 export(fig, destination, "framework", png=not args.svg_only)
                 text_audit(fig, destination, "framework", args.svg_text_mode)
@@ -362,6 +448,9 @@ def main():
                                    **({"label": relation} if relation else {})}
                                   for start, end, relation in edges],
                     "text_status": "待补依据" if source == "【待补依据】" else "待人工复核"}
+                if quadrant_payload:
+                    manifest["quadrant"] = quadrant_payload
+                    manifest["nodes"] = sum(len(cell["items"]) for cell in quadrant_payload["cells"])
                 if phases:
                     manifest["phases"] = list(phases.values())
                     manifest["placements"] = {

@@ -16,9 +16,9 @@
 
 ## 能力
 
-**实证统计图**（`scripts/render_empirical_chart.py`）：`trend_line` 趋势折线、`stacked_bar` 堆叠柱、`grouped_bar` 分组柱、`box_plot` 箱线、`sankey_flow` 桑基流转、`heatmap` 灰度热力、`pie` 饼图（单维构成，≤6 类）。
+**实证统计图**（`scripts/render_empirical_chart.py`）：`trend_line` 趋势折线、`stacked_bar` 堆叠柱、`grouped_bar` 分组柱、`box_plot` 箱线、`sankey_flow` 桑基流转、`heatmap` 灰度热力、`pie` 饼图（单维构成，≤6 类）、`table` 对照表（自动补行/列/总计）。
 
-**框架与流程图**（`scripts/render_framework_svg.py`）：`layered` 分层审查路径、`governance` 多主体治理架构、`swimlane` 角色×阶段泳道图。
+**框架与流程图**（`scripts/render_framework_svg.py`）：`layered` 分层审查路径、`governance` 多主体治理架构、`swimlane` 角色×阶段泳道图、`quadrant` 四象限类型矩阵。
 
 **输入端接口**：接受论文草稿/段落、脱敏 CSV/TSV、结构 JSON，也接受自然语言、bullet points 或一张成熟样图作样板（仅提取样式特征，不读取样图数据）。
 
@@ -48,6 +48,8 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 ## 后期编辑（无需重写 prompt）
 
 ```bash
+--horizontal --sort desc            # 长机构名/案由改横向条形并按大小排序
+--small-multiples                   # 多序列时序拆同构面板，共用纵轴便于跨图比较
 --cjk-style songti|fangsong|kaiti|auto   # 中文风格；数字西文固定 Times New Roman
 --palette "#1f1f1f,#595959,#999999"      # 整体换色，SVG/PNG 同步（也支持 style.json 里写数组）
 --print-width-mm 150                     # 先定目标版芯宽，再让字号适配它（默认 150mm）
@@ -78,8 +80,8 @@ python skills/legal-paper-figure/scripts/render_framework_svg.py \
 ```text
 skills/legal-paper-figure/
 ├── SKILL.md                      # Agent Skills 规范说明书（11 项要素）
-├── references/                   # 知识库：期刊图式、选型矩阵、视觉规范、
-│   └── ...                       # 图注体例、脱敏规则、输入就绪度、样式采集接口
+├── references/                   # 知识库：图式范式规则库（42 刊 133 条记录）、选型矩阵、
+│   └── ...                       # 视觉规范、图注体例、脱敏规则、输入就绪度、样式采集接口
 └── scripts/                      # 纯 CLI，本地离线，零网络请求
 examples/                         # 脱敏合成示例数据（非真实案件）
 ```

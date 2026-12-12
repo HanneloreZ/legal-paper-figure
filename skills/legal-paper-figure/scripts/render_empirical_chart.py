@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from fractions import Fraction
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,7 +19,7 @@ import warnings
 sys.dont_write_bytecode = True
 from validate_and_mask import UserError, local_path, read_data, run_logged
 
-TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie")
+TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie", "table")
 GRAYS = ("#1f1f1f", "#595959", "#8c8c8c", "#bfbfbf", "#e6e6e6")
 GRAYS_DEFAULT = GRAYS
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
@@ -311,7 +312,7 @@ def summarize(rows, args):
     required = [args.x_col]
     if args.y_col:
         required.append(args.y_col)
-    if chart in {"grouped_bar", "stacked_bar", "sankey_flow", "heatmap"} and not group_col:
+    if chart in {"grouped_bar", "stacked_bar", "sankey_flow", "heatmap", "table"} and not group_col:
         raise UserError("E_FIELDS", "此图需要 --group-col，桑基图的该列为终点类别。")
     if group_col:
         required.append(group_col)
@@ -334,8 +335,13 @@ def summarize(rows, args):
         values[key].append(value)
     x_labels = ordered((name for name, _ in values), "numeric" if chart == "trend_line" else "input")
     groups = ordered((group for _, group in values), "input")
-    if len(x_labels) > (15 if chart == "trend_line" else 8) or len(groups) > 5:
+    table_cap = 12 if chart == "table" else (15 if chart == "trend_line" else 8)
+    if len(x_labels) > table_cap or len(groups) > (8 if chart == "table" else 5):
         raise UserError("E_LAYOUT", "标签或系列过多，请拆图或按有依据的口径合并。")
+    if args.horizontal and chart not in {"grouped_bar", "stacked_bar"}:
+        raise UserError("E_OPTION", "--horizontal 仅用于分组柱与堆叠柱。")
+    if chart == "table" and (args.percent or args.count_rows):
+        raise UserError("E_OPTION", "对照表用频数呈现，不支持 --percent 与 --count-rows。")
     if args.percent and chart != "stacked_bar":
         raise UserError("E_OPTION", "--percent 仅用于计算每个堆叠柱内部占比。")
     if chart == "trend_line" and len(x_labels) < 2:
@@ -344,7 +350,7 @@ def summarize(rows, args):
         raise UserError("E_LAYOUT", "饼图类别不宜超过 6 个，请合并为“其他”或改用横向条形图。")
     if chart == "trend_line" and any((name, group) not in values for name in x_labels for group in groups):
         raise UserError("E_SAMPLE", "趋势图须显式提供各系列每个时间点的数值，缺失值请勿用零代替。")
-    if chart in {"stacked_bar", "grouped_bar", "heatmap"} and any(
+    if chart in {"stacked_bar", "grouped_bar", "heatmap", "table"} and any(
         (name, group) not in values for name in x_labels for group in groups
     ):
         raise UserError("E_SAMPLE", "组合不完整。经确认的零值须显式填 0，未知组合请重新选择比较范围。")
@@ -509,6 +515,131 @@ def draw_heatmap(ax, args, summary, x_labels, groups, unit):
                   frameon=False, fontsize=8, title=f"{unit}", title_fontsize=8)
 
 
+def draw_table(ax, args, summary, x_labels, groups, unit):
+    """对照表 / 双层分类表：期刊实证部分高频用它承载精确数值。
+
+    行是轴类别，列是分组，格内为原始数值；表头与斑马纹用灰阶，
+    数字右对齐便于纵向比较（样例库中 9 例均属此式）。
+    """
+    from matplotlib.patches import Rectangle
+
+    values = {(cell["x"], cell["group"]): cell["count"] for cell in summary["cells"]}
+    row_total = {name: sum(values.get((name, group), 0) for group in groups) for name in x_labels}
+    col_total = {group: sum(values.get((name, group), 0) for name in x_labels) for group in groups}
+    ncols = len(groups) + 2  # 行名 + 各列 + 合计
+    nrows = len(x_labels) + 2  # 表头 + 各行 + 合计行
+    ax.set(xlim=(0, ncols), ylim=(nrows, 0))
+    ax.axis("off")
+    headers = [label(args.x_col, 14)] + [str(g) for g in groups] + ["合计"]
+    for col, text in enumerate(headers):
+        ax.add_patch(Rectangle((col, 0), 1, 1, facecolor="#e6e6e6", edgecolor="#d5d3cc", linewidth=0.6))
+        ax.text(col + 0.5, 0.5, text, ha="center", va="center", fontsize=9)
+    for row, name in enumerate(x_labels, start=1):
+        shade = "#f7f7f5" if row % 2 == 0 else "#ffffff"
+        ax.add_patch(Rectangle((0, row), ncols, 1, facecolor=shade, edgecolor="#d5d3cc", linewidth=0.5))
+        ax.text(0.5, row + 0.5, str(name), ha="center", va="center", fontsize=9)
+        for col, group in enumerate(groups, start=1):
+            cell = values.get((name, group), 0)
+            ax.text(col + 0.92, row + 0.5, f"{cell:,}", ha="right", va="center", fontsize=9)
+        ax.text(ncols - 1 + 0.92, row + 0.5, f"{row_total[name]:,}", ha="right", va="center",
+                fontsize=9, fontweight="bold")
+    last = len(x_labels) + 1
+    ax.add_patch(Rectangle((0, last), ncols, 1, facecolor="#deddd6", edgecolor="#d5d3cc", linewidth=0.6))
+    ax.text(0.5, last + 0.5, "合计", ha="center", va="center", fontsize=9)
+    for col, group in enumerate(groups, start=1):
+        ax.text(col + 0.92, last + 0.5, f"{col_total[group]:,}", ha="right", va="center", fontsize=9)
+    ax.text(ncols - 1 + 0.92, last + 0.5, f"{summary['n']:,}", ha="right", va="center",
+            fontsize=9, fontweight="bold")
+    ax.set_title(f"单位：{unit}", loc="left", fontsize=9, pad=10)
+
+
+def draw_small_multiples(plt, args, summary, x_labels, groups, data, title, unit):
+    """并列小多图：长时间序列或多系列交叉时拆成同构面板（样例库 8 例）。"""
+    columns = 3 if len(groups) > 4 else max(1, min(len(groups), 3))
+    rows_n = math.ceil(len(groups) / columns) if hasattr(math, "ceil") else int(
+        (len(groups) + columns - 1) // columns)
+    fig, axes = plt.subplots(rows_n, columns, figsize=(3.1 * columns, 2.5 * rows_n),
+                             squeeze=False, layout="constrained")
+    xx = list(map(int, x_labels)) if args.chart_type == "trend_line" else list(range(len(x_labels)))
+    ymax = max((value for value in data.values()), default=1)
+    for index, group in enumerate(groups):
+        ax = axes[index // columns][index % columns]
+        series = [float(data.get((name, group), 0)) for name in x_labels]
+        if args.chart_type == "trend_line":
+            ax.plot(xx, series, marker="o", markersize=3.4, linewidth=1.5,
+                    color=GRAYS[index % len(GRAYS)])
+        else:
+            ax.bar(xx, series, 0.68, color=GRAYS[index % len(GRAYS)],
+                   hatch=HATCHES[index % len(HATCHES)], edgecolor=INK, linewidth=0.5)
+        ax.set_title(group, fontsize=9)
+        ax.set_ylim(0, ymax * 1.12)  # 共用纵轴范围，跨面板才可比
+        ax.tick_params(labelsize=8)
+        if len(xx) > 4:
+            ax.set_xticks(xx[:: max(1, len(xx) // 4)])
+    for index in range(len(groups), rows_n * columns):
+        axes[index // columns][index % columns].axis("off")
+    if args.show_values:
+        for index, group in enumerate(groups):
+            ax = axes[index // columns][index % columns]
+            for container in ax.containers:
+                for rect in container:
+                    ax.annotate(display(Decimal(str(rect.get_height()))),
+                                xy=(rect.get_x() + rect.get_width() / 2, rect.get_height()),
+                                xytext=(0, 1.5), textcoords="offset points",
+                                ha="center", va="bottom", fontsize=7)
+    return fig
+
+
+
+def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors, unit):
+    """横向条形：机构名、案由等长标签放在左侧，条末标数值（样例库 17 例）。"""
+    totals = {name: sum(data.get((name, group), 0) for group in groups) for name in x_labels}
+    if args.sort == "desc":
+        x_labels = sorted(x_labels, key=lambda name: totals[name], reverse=True)
+    elif args.sort == "asc":
+        x_labels = sorted(x_labels, key=lambda name: totals[name])
+    positions = list(range(len(x_labels)))
+    if chart_kind(args) == "stacked":
+        floor = [0.0] * len(x_labels)
+        for i, group in enumerate(groups):
+            series = [data[(name, group)] for name in x_labels]
+            ax.barh(positions, series, 0.62, left=floor, color=colors[i % len(colors)],
+                    hatch=HATCHES[i % len(HATCHES)], edgecolor=INK, linewidth=0.55, label=group)
+            floor = [base + value for base, value in zip(floor, series)]
+    else:
+        height = 0.8 / len(groups)
+        for i, group in enumerate(groups):
+            series = [data[(name, group)] for name in x_labels]
+            centers = [pos + (i - (len(groups) - 1) / 2) * height for pos in positions]
+            ax.barh(centers, series, height, color=colors[i % len(colors)],
+                    hatch=HATCHES[i % len(HATCHES)], edgecolor=INK, linewidth=0.55, label=group)
+    ax.set_yticks(positions, x_labels)
+    ax.set_xlabel("占比（%）" if args.percent else unit)
+    ax.set_ylabel(label(args.x_col))
+    ax.grid(axis="x", color="#dedede", linewidth=0.6, linestyle="--")
+    if args.percent:
+        ax.set_xlim(right=100)
+    if args.show_values:
+        span = ax.get_xlim()[1] - ax.get_xlim()[0]
+        for container in ax.containers:
+            for rect in container:
+                value = rect.get_width()
+                if value <= span * 0.05:
+                    continue
+                ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                            xy=(rect.get_x() + value, rect.get_y() + rect.get_height() / 2),
+                            xytext=(2, 0), textcoords="offset points",
+                            ha="left", va="center", fontsize=8, color=INK)
+    if args.group_col:
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
+                  ncol=min(3, len(groups)), handlelength=2.4, fontsize=9, borderaxespad=0)
+    return fig
+
+
+def chart_kind(args):
+    return "stacked" if args.chart_type == "stacked_bar" else "grouped"
+
+
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
     chart = args.chart_type
     size = (7.5, 4.5) if args.width == "wide" else (5.4, 3.75)
@@ -555,6 +686,8 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                                 xytext=(0, 3), textcoords="offset points", ha="center",
                                 va="bottom", fontsize=8, color=INK)
         else:
+            if args.horizontal and chart in {"grouped_bar", "stacked_bar"}:
+                return draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors, unit)
             floor = [0.0] * len(xx)
             for i, group in enumerate(groups):
                 series = [data[(name, group)] for name in x_labels]
@@ -696,6 +829,12 @@ def main():
                         help="热力图增加分档图例，说明每档灰度对应的频数区间")
     parser.add_argument("--show-totals", dest="show_totals", action="store_true",
                         help="桑基图在节点旁标注合计件数")
+    parser.add_argument("--horizontal", action="store_true",
+                        help="横向条形（分组/堆叠柱）：长机构名与案由放左侧，数值标在条末")
+    parser.add_argument("--sort", choices=("none", "asc", "desc"), default="none",
+                        help="横向条形的排列顺序，按行合计升序或降序")
+    parser.add_argument("--small-multiples", dest="small_multiples", action="store_true",
+                        help="按分组拆成同构小多图面板（趋势/分组柱），共用纵轴范围以便跨图比较")
     parser.add_argument("--in-figure-title", action="store_true")
     parser.add_argument("--source")
     parser.add_argument("--focus", help="图注关注类别（系列名），不填则描述最高组合")
@@ -761,7 +900,14 @@ def main():
         summary, labels, groups, values = summarize(rows, args)
         copy = caption(args, title, unit, summary)
         plt = plotting(args.svg_text_mode)
-        fig = draw_chart(plt, args, summary, labels, groups, values, title, unit)
+        if args.chart_type == "table":
+            size = (7.5, 4.5) if args.width == "wide" else (5.4, 3.75)
+            fig, ax = plt.subplots(figsize=size, layout="constrained")
+            draw_table(ax, args, summary, labels, groups, unit)
+        elif args.small_multiples and args.chart_type in {"trend_line", "grouped_bar"}:
+            fig = draw_small_multiples(plt, args, summary, labels, groups, values, title, unit)
+        else:
+            fig = draw_chart(plt, args, summary, labels, groups, values, title, unit)
         apply_font_scale(fig, args.font_scale)
         fit_to_print_width(fig, args.print_width_mm)
         try:
