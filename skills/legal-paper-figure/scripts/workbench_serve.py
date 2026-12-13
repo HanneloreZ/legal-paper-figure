@@ -12,7 +12,8 @@
 内嵌），页面不含任何绘图代码；单击改词以 JSON 映射落盘并触发 Python 复渲染，
 PNG/SVG/审计文件始终一致。
 
-安全边界：仅监听 127.0.0.1；读写限制在 --root 之内；不联网、不上传数据。
+安全边界：仅监听 127.0.0.1；读写限制在 --root 之内；不联网、不上传数据；
+校验 Host/Origin，拒绝跨站页面借浏览器调用本机接口（CSRF / DNS rebinding）。
 """
 import argparse
 import csv
@@ -519,6 +520,17 @@ def apply_overrides_and_rerender():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _local_only(self):
+        """仅接受本机页面发出的请求，挡跨站 CSRF 与 DNS rebinding。"""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.headers.get("Host", "") not in hosts:
+            return False
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc not in hosts:
+            return False
+        return True
+
     def _send(self, code, body, ctype="text/html; charset=utf-8", extra_headers=None):
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
@@ -530,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if not self._local_only():
+            return self._send(403, "forbidden", "text/plain")
         parsed = urlparse(self.path)
         if parsed.path == "/":
             page = (PAGE.replace("__DATA_T__", jsonable(DATA_TEMPLATES))
@@ -577,6 +591,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, "not found", "text/plain")
 
     def do_POST(self):
+        if not self._local_only():
+            return self._send(403, "forbidden", "text/plain")
         global LAST, LAST_CMD
         path = urlparse(self.path).path
         length = int(self.headers.get("Content-Length", 0))

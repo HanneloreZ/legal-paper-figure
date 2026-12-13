@@ -2,7 +2,7 @@
 name: legal-paper-figure
 description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图/对照表）、分层审查路径图、治理架构图、泳道流程图与四象限矩阵。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
 metadata:
-  version: 0.4.1
+  version: 0.4.3
 ---
 
 # 法学论文合规配图
@@ -24,7 +24,7 @@ metadata:
 
 ## 3. 处理步骤
 
-0. **环境自检**（仅首次或环境变化时）：运行 `scripts/setup_environment.py`，自动探测 OS / Python / matplotlib / 中文字体；`--install` 可补装 Python 包。缺失项给出 macOS / Windows / Linux 各自安装命令，并按 Word / LaTeX / Agent 三种文档工作流给出交付建议。
+0. **环境自检**（仅首次或环境变化时）：运行 `scripts/setup_environment.py`，自动探测 OS / Python / matplotlib / 中文字体；`--install` 可补装 Python 包，但会联网安装，运行前必须先取得用户明确批准，不得自动执行。缺失项给出 macOS / Windows / Linux 各自安装命令，并按 Word / LaTeX / Agent 三种文档工作流给出交付建议。
 
 1. **样式首问（一个问题，三种回答，不做第二问）**：向用户确认是否有参考样图或想要的偏向，回答落在三档之一：
    - **上传了样图** → 按 [样式采集指南](references/intake-style-guide.md) 提取样式特征写入 style.json；
@@ -62,7 +62,7 @@ metadata:
 | 需求 | 手段 |
 | --- | --- |
 | 整体换色 | `--palette "#hex1,#hex2,..."`，或写在 `style.json` 里（支持字符串与数组；须为 `#RGB`/`#RRGGBB`，至少 2 色，系列多于色数时自动循环取色） |
-| 中文字体风格 | `--cjk-style songti / fangsong / kaiti / auto`；数字与西文固定 Times New Roman；指定风格缺字自动回退并在摘要记录 `cjk_style_fell_back` |
+| 中文字体风格 | `--cjk-style songti / fangsong / kaiti / auto`；数字与西文优先 Times New Roman，缺失时自动降级 Liberation Serif / Nimbus Roman 并记录 `latin_fallback`；中文候选链含 Noto Serif/Sans CJK 各区域注册名（Linux TTC 常注册为 JP），降级记录 `cjk_fallback`，指定风格缺失另记录 `cjk_style_fell_back` |
 | 图内文字整体放大 | `--font-scale`（0.5–3，只放大文字；溢出版面时脚本自动逐级回收并在摘要记录 `font_scale_applied`） |
 | 小字自动抬升 | `--min-font-pt 9`（默认）：版芯确定后，把分档图例、柱顶读数等脚本自身写死的小字抬到下限，再检查溢出；填 0 关闭 |
 | 印刷后字号够不够 | `--print-width-mm`（默认 150mm）：**先把画布缩到目标版宽再排版**，图内字号即印刷字号。框架图会在该版宽下自动收缩到不溢出，并上报 `min_font_pt_at_target` 与 `meets_9pt_at_target`；低于 9pt 时给出"缩短标签／减少节点／拆图"的具体建议 |
@@ -89,7 +89,7 @@ metadata:
 
 - `E_PRIVACY`（退出 3）阻断流程。给出脱敏指引，要求在本地删除直接标识符或先聚合，之后重新预检。自动遮盖仅用于生成待人工审阅的副本。
 - `E_FIELDS`、`E_NUMBER`、`E_SAMPLE`（退出 2）核对字段、计量单位、组别和分母。只有已确认的零值才显式填 0。箱线图每组少于 5 条时改为点表。
-- `E_FONT` 补齐具有相应字形的中文字体；指定的 `--cjk-style` 缺失时自动回退并记录 `cjk_style_fell_back`。Times New Roman 缺失时，用户可明确接受 `--allow-latin-fallback`，复核字体披露后再投稿。
+- `E_FONT` 补齐具有相应字形的中文字体；指定的 `--cjk-style` 缺失时自动回退并记录 `cjk_style_fell_back`。Times New Roman 缺失时自动降级到 Liberation Serif / Nimbus Roman 并在摘要披露 `latin_fallback`（`--allow-latin-fallback` 保留兼容，不再必需）；投稿前按交付清单复核字体披露。
 - `E_LAYOUT` 缩短标签、减少系列或拆图；`E_DEP` 先完成第 3 节步骤 1 环境准备。错误以稳定代码和中文指引返回。
 
 ## 7. 人工复核节点
@@ -107,7 +107,7 @@ metadata:
 
 ## 10. 运行环境
 
-Python 3.9+，命令式运行，无需图形界面。`scripts/setup_environment.py` 自动探测并按平台给安装指引；按环境准备字体与 Matplotlib 后可离线执行。依赖安装示例 `python -m pip install "matplotlib>=3.8,<3.11"`；离线环境可用内部轮子库。兼容 macOS、Windows、Linux；实际验证环境随测试包披露。
+Python 3.9+，命令式运行，无需图形界面。`scripts/setup_environment.py` 自动探测并按平台给安装指引；按环境准备字体与 Matplotlib 后可离线执行。依赖安装示例 `python -m pip install "matplotlib>=3.8,<3.11"`；离线环境可用内部轮子库。兼容 macOS、Windows、Linux；验证方式见仓库 `tests/smoke_test.py` 与 `examples/` 合成样本。
 
 ## 11. 依赖与组件披露表
 
@@ -117,10 +117,10 @@ Python 3.9+，命令式运行，无需图形界面。`scripts/setup_environment.
 | Matplotlib >=3.8,<3.11 | PNG 与 SVG（文字可编辑/轮廓两种模式），Agg 无 GUI 后端 | Matplotlib License（基于 PSF），本地离线，无上传 | 可换同等渲染后端，需复核统计映射和字形 |
 | pandas | 可用于外部数据准备 | BSD-3-Clause，本实现无依赖 | Python 标准库 csv |
 | Python 标准库 | csv、json、re、decimal、statistics、pathlib 等读表与计算 | Python 软件基金会许可，本地离线 | 标准 Python 自带 |
-| 系统字体 | 宋体/仿宋/楷体风格 + Times New Roman 数字 | 随安装来源自行核对许可，使用包不分发字体文件 | 中文风格缺失自动回退并记录；拉丁替代需显式启用 |
+| 系统字体 | 宋体/仿宋/楷体风格 + Times New Roman 数字 | 随安装来源自行核对许可，使用包不分发字体文件 | 中文与拉丁字体缺失均自动回退并在摘要记录降级，交付核对列入人工复核 |
 
 ## 附：知识库与验证材料
 
 - [期刊图式参考](references/journal-figure-patterns.md)：基于 CSSCI 法学刊物样图库（42 家期刊、133 条图式记录）提炼的图式选择与真实用例。
 - [样式采集指南](references/intake-style-guide.md) / [输入就绪度标准](references/input-readiness.md)：输入端接口。
-- 样图库与全部实测图件见测试包 `legal-paper-figure-testpack/`。
+- 样图库与实测图件不随使用包分发；本包仅含规则提炼结果与合成示例。

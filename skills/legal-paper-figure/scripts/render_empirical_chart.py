@@ -31,13 +31,21 @@ COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
 HATCHES = ("", "///", "...", "xxx", "\\\\\\")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
 MARKERS = ("o", "s", "^", "D", "v")
-# 中文风格预设（数字与西文始终锁定 Times New Roman 回退链）
+# 中文风格预设。Linux 上 Noto CJK 的 TTC 常被 matplotlib 注册为
+# “…CJK JP”而非 “…CJK SC”，故候选链须含各区域注册名，否则字体已装
+# 也会误报 E_FONT；实际绑定名与是否降级写入摘要（cjk_fallback）。
+_NOTO_SERIF = tuple(f"Noto Serif CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"))
+_NOTO_SANS = tuple(f"Noto Sans CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"))
+_CJK_LAST_RESORT = ("WenQuanYi Zen Hei", "WenQuanYi Micro Hei")
 CJK_STYLE_PRESETS = {
-    "auto": ("FangSong", "STFangsong", "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Sans CJK SC"),
-    "songti": ("Songti SC", "SimSun", "NSimSun", "STSong", "Noto Serif CJK SC", "Noto Sans CJK SC"),
-    "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312", "Noto Serif CJK SC", "Noto Sans CJK SC"),
-    "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN", "Noto Serif CJK SC", "Noto Sans CJK SC"),
+    "auto": ("FangSong", "STFangsong", "Songti SC", "SimSun") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
+    "songti": ("Songti SC", "SimSun", "NSimSun", "STSong") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
+    "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
+    "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
 }
+# 拉丁/数字：Times New Roman 优先；缺失时自动降级到度量兼容的衬线字体
+# 并在摘要记录 latin_fallback，与 setup_environment.py 的合法字体口径一致。
+LATIN_FONTS = ("Times New Roman", "Liberation Serif", "Nimbus Roman", "Times", "DejaVu Serif")
 CJK_FONTS = CJK_STYLE_PRESETS["auto"]
 INK = "#1f1f1f"
 FLAGS = {"show_totals": False}
@@ -98,8 +106,9 @@ def fonts(fig, plt, fallback, cjk_style="auto"):
             return name, FT2Font(path)
         return None, None
 
-    latin_candidates = ("Times New Roman", "Liberation Serif", "DejaVu Serif") if fallback else ("Times New Roman",)
-    latin_name, latin = find(latin_candidates)
+    # fallback 参数保留兼容旧命令（--allow-latin-fallback）；现默认即自动
+    # 降级并披露，不再因缺 Times New Roman 在 Linux 上硬失败。
+    latin_name, latin = find(LATIN_FONTS)
     style = cjk_style if cjk_style in CJK_STYLE_PRESETS else "auto"
     chinese_name, chinese = find(CJK_STYLE_PRESETS[style])
     style_fell_back = False
@@ -110,18 +119,21 @@ def fonts(fig, plt, fallback, cjk_style="auto"):
     texts = fig.findobj(Text)
     all_chars = {char for item in texts for char in item.get_text() if not char.isspace()}
     if latin is None:
-        raise UserError("E_FONT", "未找到 Times New Roman。安装合法可用字体，或明确接受 --allow-latin-fallback。")
+        raise UserError("E_FONT", "未找到衬线西文字体（Times New Roman / Liberation Serif / Nimbus Roman 任一）。")
     missing = {char for char in all_chars if not latin.get_char_index(ord(char))}
     if missing and (chinese is None or any(not chinese.get_char_index(ord(char)) for char in missing)):
-        raise UserError("E_FONT", "字体无法覆盖图中文字。安装仿宋、宋体或 Noto Serif CJK SC 后重试。")
+        raise UserError("E_FONT", "字体无法覆盖图中文字。安装仿宋、宋体或 Noto Serif/Sans CJK 后重试。")
     families = [name for name in (latin_name, chinese_name) if name]
     for item in texts:
         item.set_fontfamily(families)
         item.set_parse_math(False)
         item.set_usetex(False)
     plt.rcParams["font.family"] = families
+    cjk_fallback = bool(chinese_name) and (
+        "Sans" in chinese_name or "WenQuanYi" in chinese_name
+        or chinese_name.rsplit(" ", 1)[-1] in {"TC", "HK", "JP", "KR"})
     return {"latin": latin_name, "chinese": chinese_name, "latin_fallback": latin_name != "Times New Roman",
-            "cjk_style_fell_back": style_fell_back}
+            "cjk_style_fell_back": style_fell_back, "cjk_fallback": cjk_fallback}
 
 
 def plotting(svg_text_mode="none"):

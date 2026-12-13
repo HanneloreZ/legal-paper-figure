@@ -40,11 +40,11 @@ def check_empirical(summary, audit, caption_text, target_mm):
     cells = stats.get("cells") or summary.get("cells") or []
 
     fonts = summary.get("fonts") or {}
-    checks.append(("字体绑定未回退",
-                   bool(fonts.get("latin")) and not fonts.get("latin_fallback")
-                   and not fonts.get("cjk_style_fell_back"),
+    checks.append(("字体已绑定（回退已披露）",
+                   bool(fonts.get("latin")) and bool(fonts.get("chinese")),
                    f"中文 {fonts.get('chinese', '未记录')} + 西文 {fonts.get('latin', '未记录')}"
                    f"（latin_fallback={fonts.get('latin_fallback')}, "
+                   f"cjk_fallback={fonts.get('cjk_fallback')}, "
                    f"cjk_fell_back={fonts.get('cjk_style_fell_back')}）"))
 
     ps = summary.get("print_size") or {}
@@ -106,9 +106,11 @@ def check_empirical(summary, audit, caption_text, target_mm):
 def check_framework(manifest, audit, caption_text):
     checks = []
     fonts = manifest.get("fonts") or {}
-    checks.append(("字体绑定未回退", bool(fonts.get("latin"))
-                   and not fonts.get("latin_fallback") and not fonts.get("cjk_style_fell_back"),
-                   f"中文 {fonts.get('chinese', '未记录')} + 西文 {fonts.get('latin', '未记录')}"))
+    checks.append(("字体已绑定（回退已披露）",
+                   bool(fonts.get("latin")) and bool(fonts.get("chinese")),
+                   f"中文 {fonts.get('chinese', '未记录')} + 西文 {fonts.get('latin', '未记录')}"
+                   f"（latin_fallback={fonts.get('latin_fallback')}, "
+                   f"cjk_fallback={fonts.get('cjk_fallback')}）"))
     ps = manifest.get("print_size") or {}
     checks.append((f"目标版芯 {ps.get('target_width_mm', '—')}mm 下有效字号 ≥ 9pt",
                    bool(ps.get("meets_9pt_at_target")),
@@ -168,6 +170,9 @@ def run(out_dir, target_mm):
     auto_pass = [c for c in checks if c[1]]
     auto_fail = [c for c in checks if not c[1]]
     manual = [
+        ("字体回退复核",
+         "若摘要 fonts 中 latin_fallback 或 cjk_fallback 为 true，投稿前确认期刊接受替代字体，"
+         "或在装有 Times New Roman 与宋体/仿宋的机器上复渲染"),
         ("统计口径是否符合研究设计",
          "计数单位、分母、纳入与排除规则需与正文一致；占比模式的分母为每根柱的组内合计"),
         ("灰度印刷辨识",
