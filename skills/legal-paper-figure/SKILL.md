@@ -2,7 +2,7 @@
 name: legal-paper-figure
 description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图/对照表）、分层审查路径图、治理架构图、泳道流程图与四象限矩阵。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
 metadata:
-  version: 0.4.4
+  version: 0.4.5
 ---
 
 # 法学论文合规配图
@@ -24,7 +24,7 @@ metadata:
 
 ## 3. 处理步骤
 
-0. **环境自检**（仅首次或环境变化时）：运行 `scripts/setup_environment.py`，自动探测 OS / Python / matplotlib / 中文字体；`--install` 可补装 Python 包，但会联网安装，运行前必须先取得用户明确批准，不得自动执行。缺失项给出 macOS / Windows / Linux 各自安装命令，并按 Word / LaTeX / Agent 三种文档工作流给出交付建议。
+0. **环境自检**（仅首次或环境变化时）：运行 `scripts/setup_environment.py`，自动探测 OS / Python / matplotlib / 中文字体；`--install` 仅**打印** matplotlib 安装命令供你手动执行，本脚本不联网、不代为执行任何安装。缺失项给出 macOS / Windows / Linux 各自安装指引，并按 Word / LaTeX / Agent 三种文档工作流给出交付建议。
 
 1. **样式首问（一个问题，三种回答，不做第二问）**：向用户确认是否有参考样图或想要的偏向，回答落在三档之一：
    - **上传了样图** → 按 [样式采集指南](references/intake-style-guide.md) 提取样式特征写入 style.json；

@@ -3,15 +3,13 @@
 
 用法:
   python setup_environment.py                 # 只探测，输出诊断报告
-  python setup_environment.py --install       # 缺失 Python 包时尝试 pip 安装（仅 matplotlib/pandas）
+  python setup_environment.py --install       # 打印 matplotlib 安装命令供你手动执行（本脚本不联网、不代执行）
   python setup_environment.py --export-word   # 输出面向 Word/PDF 工作流的交付建议
-退出码: 0=环境就绪; 1=存在缺失项(未加 --install); 2=安装失败。
+退出码: 0=环境就绪; 1=存在缺失项; 2=预留（当前不会因安装失败触发）。
 """
 import argparse
 import json
 import platform
-import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,7 +23,7 @@ CJK_FONTS = {
 FONT_INSTALL_HINT = {
     "Darwin": "macOS 系统自带 Songti SC / PingFang SC，通常无需安装。",
     "Windows": "Windows 系统自带 SimSun / FangSong，通常无需安装。",
-    "Linux": "Ubuntu/Debian: sudo apt install fonts-noto-cjk fonts-noto-cjk-extra",
+    "Linux": "Linux 可经系统包管理器安装 Noto CJK 字体（Debian/Ubuntu 安装 fonts-noto-cjk 与 fonts-noto-cjk-extra；Fedora 安装 google-noto-sans-cjk-fonts 等），具体命令与权限按你所用发行版的官方文档为准。",
 }
 LATIN_FONTS = ["Times New Roman", "Times", "Nimbus Roman", "Liberation Serif", "DejaVu Serif"]
 
@@ -125,15 +123,12 @@ def main():
     print("=== legal-paper-figure 环境自检报告 ===")
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
-    if args.install and any(m.startswith("matplotlib") for m in missing):
-        print("\n[安装] 正在安装 matplotlib ...")
-        try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "matplotlib>=3.8,<3.11"])
-            report = probe()
-            missing = diagnose(report)
-        except subprocess.CalledProcessError:
-            print('[失败] pip 安装失败，请手动执行: pip install "matplotlib>=3.8,<3.11"')
-            sys.exit(2)
+    if args.install:
+        need = [m for m in missing if m.startswith("matplotlib")]
+        if need:
+            print("\n[需安装] 本自检不代你联网执行安装。请按所用解释器手动安装受支持版本：")
+            print(f"  {sys.executable} -m pip install \"matplotlib>=3.8,<3.11\"")
+            print("  离线环境请使用经内部审核的 wheel 源，并在安装前取得环境管理员授权。")
 
     if missing:
         print("\n[缺失] 以下环境项需处理：")
