@@ -58,7 +58,7 @@ python skills/legal-paper-figure/scripts/render_batch.py 配图清单.csv --styl
 ```bash
 --horizontal --sort desc            # 长机构名/案由改横向条形并按大小排序
 --small-multiples                   # 多序列时序拆同构面板，共用纵轴便于跨图比较
---cjk-style songti|fangsong|kaiti|auto   # 中文风格；数字西文固定 Times New Roman
+--cjk-style songti|fangsong|kaiti|auto   # 中文风格；数字西文优先 Times New Roman，缺失自动降级并披露
 --palette "#1f1f1f,#595959,#999999"      # 整体换色，SVG/PNG 同步（也支持 style.json 里写数组）
 --print-width-mm 150                     # 先定目标版芯宽，再让字号适配它（默认 150mm）
 --font-scale 1.15                        # 图内文字相对放大（0.5–3）

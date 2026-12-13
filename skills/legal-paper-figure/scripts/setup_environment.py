@@ -19,7 +19,8 @@ from pathlib import Path
 CJK_FONTS = {
     "Darwin": ["Songti SC", "PingFang SC", "STFangsong", "STSong"],
     "Windows": ["SimSun", "FangSong", "Microsoft YaHei"],
-    "Linux": ["Noto Serif CJK SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei"],
+    "Linux": ["Noto Serif CJK SC", "Noto Serif CJK JP", "Noto Sans CJK SC",
+                  "Noto Sans CJK JP", "WenQuanYi Zen Hei"],
 }
 FONT_INSTALL_HINT = {
     "Darwin": "macOS 系统自带 Songti SC / PingFang SC，通常无需安装。",
@@ -52,9 +53,15 @@ def probe_fonts():
     stems = [s for s in found]
 
     def has(name):
+        # 字体文件名常为 NotoSerifCJK-Regular.ttc，不含区域后缀；
+        # 按字体族名匹配，避免已装 Noto CJK 却误报缺失。
         n = norm(name)
+        for region in ("sc", "tc", "hk", "jp", "kr"):
+            if n.endswith(region) and "cjk" in n:
+                n = n[: -len(region)]
+                break
         for stem in stems:
-            st = stem
+            st = norm(stem)
             for suffix in ("regular", "bold", "light", "medium", "thin", "black"):
                 if st.endswith(suffix):
                     st = st[: -len(suffix)]
@@ -90,8 +97,16 @@ def diagnose(report):
     missing = []
     if not report["python_ok"]:
         missing.append("Python ≥ 3.9")
-    if report["packages"]["matplotlib"] is None:
-        missing.append("matplotlib（必需，pip install matplotlib）")
+    mpl = report["packages"]["matplotlib"]
+    if mpl is None:
+        missing.append('matplotlib（必需，pip install "matplotlib>=3.8,<3.11"）')
+    else:
+        try:
+            ver = tuple(int(x) for x in str(mpl).split(".")[:2])
+        except ValueError:
+            ver = ()
+        if ver and not ((3, 8) <= ver < (3, 11)):
+            missing.append(f'matplotlib 版本 {mpl} 不在支持范围 >=3.8,<3.11 内')
     if not report["cjk_fonts"]:
         missing.append("任一中文字体（" + FONT_INSTALL_HINT.get(platform.system(), "") + "）")
     if not report["latin_fonts"]:
@@ -110,14 +125,14 @@ def main():
     print("=== legal-paper-figure 环境自检报告 ===")
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
-    if args.install and report["packages"]["matplotlib"] is None:
+    if args.install and any(m.startswith("matplotlib") for m in missing):
         print("\n[安装] 正在安装 matplotlib ...")
         try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "matplotlib"])
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "matplotlib>=3.8,<3.11"])
             report = probe()
             missing = diagnose(report)
         except subprocess.CalledProcessError:
-            print("[失败] pip 安装失败，请手动执行: pip install matplotlib")
+            print('[失败] pip 安装失败，请手动执行: pip install "matplotlib>=3.8,<3.11"')
             sys.exit(2)
 
     if missing:
