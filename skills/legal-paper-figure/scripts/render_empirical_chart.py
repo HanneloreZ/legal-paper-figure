@@ -189,13 +189,41 @@ def _text_nodes(fig):
     return [n for n in fig.findobj(Text)]
 
 
-def tag_text_ids(fig):
-    """给每个文字对象打稳定 id（t0、t1…），由 SVG 后端写成包裹 <g id>。
+NUMERIC_TEXT = re.compile(r"[-+]?[\d,.]+\s*%?")   # 纯数字/带百分号读数
 
-    id 取自 findobj(Text) 的遍历序号；改字只改文字内容、不增删 Text 对象，
-    故同一图型/数据/模板复渲染时序号不变，可被工作台精准定位。返回打了多少个。
+
+def _editable_text_nodes(fig):
+    """允许单击改字的文字：标签类文字（图题、轴标题、图例、注释）。
+
+    排除两类，否则违背"零数值幻觉"且会被 matplotlib 在 draw 时重新生成覆盖：
+    1) 坐标轴刻度标签（locator/formatter 每次 draw 重算，set_text 不持久）；
+    2) 纯数字/百分比读数（柱顶值、热力格、饼图占比等，属数据而非措辞）。
     """
-    nodes = _text_nodes(fig)
+    from matplotlib.text import Text
+    ticks = set()
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            for lbl in list(axis.get_ticklabels()) + list(axis.get_minorticklabels()):
+                ticks.add(id(lbl))
+    out = []
+    for node in fig.findobj(Text):
+        if id(node) in ticks:
+            continue
+        raw = (node.get_text() or "").strip()
+        if not raw or NUMERIC_TEXT.fullmatch(raw):
+            continue
+        out.append(node)
+    return out
+
+
+def tag_text_ids(fig):
+    """给可编辑文字打稳定 id（t0、t1…），由 SVG 后端写成包裹 <g id>。
+
+    id 取自 _editable_text_nodes 的固定顺序；改字只改标签措辞、不增删该序列，
+    故同一图型/数据/模板复渲染时序号不变，可被工作台精准定位。刻度与数字不打 id，
+    因而工作台不会把它们做成可点击，从源头杜绝数值被手改。返回打了多少个。
+    """
+    nodes = _editable_text_nodes(fig)
     for i, node in enumerate(nodes):
         node.set_gid(f"t{i}")
     return len(nodes)
@@ -204,26 +232,26 @@ def tag_text_ids(fig):
 def apply_text_overrides(fig, path):
     """改字，支持两种键：
 
-    - "tN"（工作台单击改字）：按文字对象序号精准替换被点击的那一处，不动同名项；
+    - "tN"（工作台单击改字）：按可编辑文字序号精准替换被点击的那一处，不动同名项；
+      刻度与数字不在可编辑集合内，无法被改（保护数值真实性）。
     - 其它字符串（旧行为，向后兼容）：按整段文本精确匹配，替换所有同名项。
-      多行文字以无换行的合并形态匹配。
 
     全部替换记录进摘要，保证可审计、可复现——这是对"前端即兴改字"的替代方案。
     """
     if not path or not Path(path).exists():
         return []
     overrides = json.loads(Path(path).read_text(encoding="utf-8"))
-    nodes = _text_nodes(fig)
+    nodes = _editable_text_nodes(fig)
     applied = []
     for key, new in overrides.items():
         key = str(key)
         if re.fullmatch(r"t\d+", key):  # 精准键：只改这一处
             idx = int(key[1:])
-            if 0 <= idx < len(nodes) and nodes[idx].get_text().strip():
+            if 0 <= idx < len(nodes):
                 before = "".join(c.strip() for c in nodes[idx].get_text().split("\n"))
                 nodes[idx].set_text(str(new))
                 applied.append({"id": key, "原文": before, "改为": str(new)})
-        else:  # 兼容键：按文字内容全局替换
+        else:  # 兼容键：按文字内容全局替换（仅作用在可编辑文字上）
             for node in nodes:
                 raw = node.get_text()
                 if not raw or not raw.strip():

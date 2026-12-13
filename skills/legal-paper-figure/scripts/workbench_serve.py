@@ -17,6 +17,7 @@ PNG/SVG/审计文件始终一致。
 """
 import argparse
 import csv
+import hashlib
 import re
 import json
 import subprocess
@@ -256,7 +257,7 @@ async function gen(){
    el("mFont").textContent=j.font||"—";el("mDir").textContent=j.dir||"—";
    el("status-bar").textContent={ok:"已渲染 · 结构合法，可进入人工核对",
      pending:"已渲染 · 结构就绪，内容待补全",fail:"已渲染 · 质量待修复"}[j.verdict_level]||"已渲染";
-   el("status").textContent=(j.verdict||"已渲染")+"（印刷有效字号 "+(j.font_pt??"—")+"pt）";
+   el("status").textContent=(j.verdict||"已渲染")+"（印刷有效字号 "+(j.font_pt??"—")+"pt"+(j.cached?" · ⚡缓存复用":"")+"）";
    el("status").className=j.verdict_level==="ok"?"good":(j.verdict_level==="pending"?"pending":"bad");
   }catch(e){if(mine===seq){el("status").textContent="请求失败："+e.message;el("status").className="bad";}}
   if(stage)stage.classList.remove("rendering");
@@ -275,10 +276,11 @@ function gidOf(el){while(el){const i=el.getAttribute&&el.getAttribute("id");
  if(i&&/^t\d+$/.test(i))return i;el=el.parentNode;}return null;}
 function bindTextEditing(){
  el("svg-host").querySelectorAll("text").forEach(t=>{
+  if(!gidOf(t))return;                    // 刻度/数字等数据文字不打 id，不可点击，杜绝改数值
   t.style.cursor="pointer";
   t.addEventListener("click",ev=>{
    ev.stopPropagation();popNode=t;popId=gidOf(t);
-   if(!popId){el("status").textContent="该元素暂不支持精确定位";el("status").className="bad";return;}
+   if(!popId){return;}
    const cur=t.textContent;
    const same=[...el("svg-host").querySelectorAll("text")].filter(x=>x.textContent.trim()===cur.trim()).length;
    el("popHint").textContent=`只改你点中的这一处${same>1?`（图内有 ${same} 处同名「${cur.trim()}」，其余不动）`:""}`;
@@ -651,20 +653,10 @@ class Handler(BaseHTTPRequestHandler):
             if error:
                 return self._send(200, jsonable({"ok": False, "error": error}),
                                   "application/json")
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-            if proc.returncode:
-                tail = (proc.stderr or proc.stdout).strip().splitlines()
-                return self._send(200, jsonable({"ok": False, "error": tail[-1] if tail else "渲染失败"}),
-                                  "application/json")
-            dc = subprocess.run([sys.executable, str(SCRIPTS / "delivery_check.py"), str(out_dir),
-                            "--print-width-mm", str(PARAMS.get("w") or 150)],
-                           capture_output=True, text=True)
-            if dc.returncode and not jsonable(dc.stdout):
-                return self._send(200, jsonable({"ok": False,
-                    "error": "交付核对失败：" + ((dc.stderr or dc.stdout).strip().splitlines() or [""])[-1]}),
-                    "application/json")
+            state, err = cached_render(cmd, out_dir, PARAMS.get("w") or 150)
+            if err:
+                return self._send(200, jsonable({"ok": False, "error": err}), "application/json")
             LAST_CMD = list(cmd)
-            state = build_state(out_dir)
             LAST = {"ok": True, "dir": state["dir"], "svg": state["svg"],
                     "caption": state["caption"], "checks": state["checks"],
                     "manual": state["manual"], "stats": state["stats"]}
@@ -692,13 +684,11 @@ class Handler(BaseHTTPRequestHandler):
             new_out = ROOT / "out" / "工作台" / f"r{int(time.time() * 1000) % 100000000}"
             if "--out-dir" in cmd:
                 cmd[cmd.index("--out-dir") + 1] = str(new_out)
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-            if proc.returncode:
-                tail = (proc.stderr or proc.stdout).strip().splitlines()
-                return self._send(200, jsonable({"ok": False, "error": tail[-1] if tail else "复渲染失败"}),
+            state, err = cached_render(cmd, new_out, PARAMS.get("w") or 150)
+            if err:
+                return self._send(200, jsonable({"ok": False, "error": err}),
                                   "application/json")
-            LAST["dir"] = str(new_out.relative_to(ROOT))
-            state = build_state(new_out)
+            LAST["dir"] = state["dir"]
             LAST.update({"svg": state["svg"], "caption": state["caption"],
                          "checks": state["checks"], "manual": state["manual"]})
             return self._send(200, jsonable({"ok": True, **state}),
@@ -720,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
             result = render_via(payload)
             if not result.get("ok"):
                 return self._send(200, jsonable(result), "application/json")
-            state = build_state(ROOT / result["dir"])
+            state = result["state"]
             LAST.update({"svg": state["svg"], "caption": state["caption"],
                          "checks": state["checks"], "manual": state["manual"]})
             return self._send(200, jsonable({"ok": True, **state}), "application/json")
@@ -731,16 +721,74 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
-def render_via(payload):
-    """与 /api/render 相同的渲染入口（供结构应用复用）。"""
-    cmd, out_dir, is_framework, error = build_render(payload)
-    if error:
-        return {"ok": False, "error": error}
+RENDER_CACHE = {}          # key -> (state_dict, out_dir_str)；纯 memoization，绝不前端绘图
+CACHE_ORDER = []           # 记录插入顺序，超限淘汰最旧
+CACHE_MAX = 32
+
+
+def render_key(cmd):
+    """渲染参数指纹：忽略每次都变的 --out-dir，但绑定输入文件内容，
+    改数据 / 改 overrides / 改结构 JSON 会自动失效缓存。"""
+    parts = []
+    i = 0
+    while i < len(cmd):
+        tok = str(cmd[i])
+        if tok in ("--out-dir", "--text-overrides"):
+            i += 2                       # 路径每次都变；overrides 内容已在下方按文件哈希，故跳过值
+            continue
+        parts.append(tok)
+        i += 1
+    h = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha1()
+    for tok in cmd:
+        p = Path(tok)
+        if p.is_file() and p.suffix.lower() in {".json", ".csv", ".tsv", ".txt"}:
+            digest.update(str(tok).encode("utf-8"))
+            digest.update(p.read_bytes())
+    return h + ":" + digest.hexdigest()[:16]
+
+
+def do_render(cmd, out_dir, target_mm):
+    """实际执行一次 Python 渲染 + 交付核对 + 组装状态。返回 (state, error)。"""
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode:
         tail = (proc.stderr or proc.stdout).strip().splitlines()
-        return {"ok": False, "error": tail[-1] if tail else "渲染失败"}
-    return {"ok": True, "dir": str(out_dir.relative_to(ROOT)) if out_dir.is_relative_to(ROOT) else str(out_dir)}
+        return None, (tail[-1] if tail else "渲染失败")
+    dc = subprocess.run([sys.executable, str(SCRIPTS / "delivery_check.py"), str(out_dir),
+                         "--print-width-mm", str(target_mm)],
+                        capture_output=True, text=True)
+    if dc.returncode and not jsonable(dc.stdout):
+        tail = (dc.stderr or dc.stdout).strip().splitlines()
+        return None, "交付核对失败：" + (tail[-1] if tail else "")
+    return build_state(out_dir), None
+
+
+def cached_render(cmd, out_dir, target_mm):
+    """带缓存的渲染：参数指纹命中且产物仍在则直接复用，跳过子进程（消除重渲染卡顿）。
+    返回 (state, error)；error 为 None 表示成功。"""
+    key = render_key(cmd)
+    hit = RENDER_CACHE.get(key)
+    if hit and Path(hit[1]).is_dir() and (Path(hit[1]) / "delivery_check.json").exists():
+        return dict(hit[0], cached=True), None
+    state, error = do_render(cmd, out_dir, target_mm)
+    if error:
+        return None, error
+    RENDER_CACHE[key] = (state, str(out_dir))
+    CACHE_ORDER.append(key)
+    while len(CACHE_ORDER) > CACHE_MAX:          # 简单 FIFO 淘汰，防无界增长
+        RENDER_CACHE.pop(CACHE_ORDER.pop(0), None)
+    return dict(state, cached=False), None
+
+
+def render_via(payload):
+    """与 /api/render 相同的渲染入口（供结构应用复用），走同一缓存。"""
+    cmd, out_dir, is_framework, error = build_render(payload)
+    if error:
+        return {"ok": False, "error": error}
+    state, err = cached_render(cmd, out_dir, payload.get("w") or 150)
+    if err:
+        return {"ok": False, "error": err}
+    return {"ok": True, "dir": state["dir"], "state": state, "cached": state.get("cached", False)}
 
 
 def main():

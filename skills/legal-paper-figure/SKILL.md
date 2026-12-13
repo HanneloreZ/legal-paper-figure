@@ -2,7 +2,7 @@
 name: legal-paper-figure
 description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图/对照表）、分层审查路径图、治理架构图、泳道流程图与四象限矩阵。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
 metadata:
-  version: 0.4.3
+  version: 0.4.4
 ---
 
 # 法学论文合规配图
@@ -63,6 +63,7 @@ metadata:
 | --- | --- |
 | 整体换色 | `--palette "#hex1,#hex2,..."`，或写在 `style.json` 里（支持字符串与数组；须为 `#RGB`/`#RRGGBB`，至少 2 色，系列多于色数时自动循环取色） |
 | 中文字体风格 | `--cjk-style songti / fangsong / kaiti / auto`；数字与西文优先 Times New Roman，缺失时自动降级 Liberation Serif / Nimbus Roman 并记录 `latin_fallback`；中文候选链含 Noto Serif/Sans CJK 各区域注册名（Linux TTC 常注册为 JP），降级记录 `cjk_fallback`，指定风格缺失另记录 `cjk_style_fell_back` |
+| 单击精准改字 | 工作台点中某一处标签即可只改这一处（改前提示同名数量）；坐标轴刻度与数字读数不可改，从交互层守住零数值幻觉；改字记录进摘要 `text_overrides_applied`，可审计可复现 |
 | 图内文字整体放大 | `--font-scale`（0.5–3，只放大文字；溢出版面时脚本自动逐级回收并在摘要记录 `font_scale_applied`） |
 | 小字自动抬升 | `--min-font-pt 9`（默认）：版芯确定后，把分档图例、柱顶读数等脚本自身写死的小字抬到下限，再检查溢出；填 0 关闭 |
 | 印刷后字号够不够 | `--print-width-mm`（默认 150mm）：**先把画布缩到目标版宽再排版**，图内字号即印刷字号。框架图会在该版宽下自动收缩到不溢出，并上报 `min_font_pt_at_target` 与 `meets_9pt_at_target`；低于 9pt 时给出"缩短标签／减少节点／拆图"的具体建议 |

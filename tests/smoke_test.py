@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,9 @@ def run(args):
 
 
 def main():
+    # 保证可重复运行：先清空上一轮可能残留的临时目录
+    import shutil
+    shutil.rmtree(ROOT / ".smoke_test_tmp", ignore_errors=True)
     # 1. 脱敏预检：正常样本通过
     r = run([str(SCRIPTS / "validate_and_mask.py"),
              str(EXAMPLES / "sample_empirical_cases.csv"), "--mode", "check"])
@@ -96,6 +100,35 @@ def main():
             check("文字清单与 SVG 图面一致",
                   not (listed - shown) and not (shown - listed),
                   f"清单独有: {sorted(listed - shown)[:3]}；图面独有: {sorted(shown - listed)[:3]}")
+
+    # 7.5 数值红线：刻度与数字不得被打可改 id（零数值幻觉的交互层保障）
+    sb = ROOT / ".smoke_test_tmp" / "stacked_bar" / "chart.svg"
+    if sb.exists():
+        import xml.etree.ElementTree as _et
+        _root = _et.parse(sb).getroot()
+        idtexts = {"".join(g.itertext()).strip()
+                   for g in _root.iter()
+                   if g.get("id") and re.fullmatch(r"t\d+", g.get("id", ""))}
+        bad = {t for t in idtexts if re.fullmatch(r"[-+]?[\d,.]+\s*%?", t)}
+        check("刻度/数字未被打可改 id（数值不可手改）", not bad, f"违规 id 文字: {sorted(bad)[:5]}")
+
+    # 7.6 渲染缓存：同参指纹一致、输入变则失效（不破坏 Python 渲染红线）
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import workbench_serve as wb
+        csvp = str(EXAMPLES / "sample_empirical_cases.csv")
+        k_cmd = [sys.executable, str(SCRIPTS / "render_empirical_chart.py"), csvp,
+                 "--chart-type", "stacked_bar", "--out-dir", "x1"]
+        k_cmd2 = [sys.executable, str(SCRIPTS / "render_empirical_chart.py"), csvp,
+                  "--chart-type", "stacked_bar", "--out-dir", "x2"]
+        check("缓存指纹忽略 out-dir 而稳定", wb.render_key(k_cmd) == wb.render_key(k_cmd2),
+              f"{wb.render_key(k_cmd)} vs {wb.render_key(k_cmd2)}")
+        k_pct = k_cmd + ["--percent"]
+        check("改参数使缓存失效", wb.render_key(k_pct) != wb.render_key(k_cmd))
+    except Exception as exc:
+        check("缓存接口可用", False, repr(exc))
+    finally:
+        sys.path.remove(str(SCRIPTS))
 
     # 8. 工作台不含绘图代码
     r = run([str(SCRIPTS / "build_workbench.py"), "--out",
