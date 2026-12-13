@@ -21,3 +21,4 @@ Thumbs.db
 # 版权敏感素材：样图库与原始抓取数据一律不入库
 期刊样图库/
 *_testpack/
+.smoke_test_tmp/

@@ -183,26 +183,55 @@ def fit_to_print_width(fig, target_mm):
     return ratio
 
 
-def apply_text_overrides(fig, path):
-    """按 JSON 映射替换图内文字（精确匹配整段文本，含换行合并键）。
+def _text_nodes(fig):
+    """图内全部文字对象，按 matplotlib 遍历的固定顺序返回。"""
+    from matplotlib.text import Text
+    return [n for n in fig.findobj(Text)]
 
-    键为图内现有文字（多行文字以无换行的合并形态匹配），值为替换后的文字。
+
+def tag_text_ids(fig):
+    """给每个文字对象打稳定 id（t0、t1…），由 SVG 后端写成包裹 <g id>。
+
+    id 取自 findobj(Text) 的遍历序号；改字只改文字内容、不增删 Text 对象，
+    故同一图型/数据/模板复渲染时序号不变，可被工作台精准定位。返回打了多少个。
+    """
+    nodes = _text_nodes(fig)
+    for i, node in enumerate(nodes):
+        node.set_gid(f"t{i}")
+    return len(nodes)
+
+
+def apply_text_overrides(fig, path):
+    """改字，支持两种键：
+
+    - "tN"（工作台单击改字）：按文字对象序号精准替换被点击的那一处，不动同名项；
+    - 其它字符串（旧行为，向后兼容）：按整段文本精确匹配，替换所有同名项。
+      多行文字以无换行的合并形态匹配。
+
     全部替换记录进摘要，保证可审计、可复现——这是对"前端即兴改字"的替代方案。
     """
     if not path or not Path(path).exists():
         return []
-    from matplotlib.text import Text
-
     overrides = json.loads(Path(path).read_text(encoding="utf-8"))
+    nodes = _text_nodes(fig)
     applied = []
-    for node in fig.findobj(Text):
-        raw = node.get_text()
-        if not raw or not raw.strip():
-            continue
-        key = "".join(chunk.strip() for chunk in raw.split("\n"))
-        if key in overrides:
-            node.set_text(str(overrides[key]).replace("\n", "\n"))
-            applied.append({"原文": key, "改为": str(overrides[key])})
+    for key, new in overrides.items():
+        key = str(key)
+        if re.fullmatch(r"t\d+", key):  # 精准键：只改这一处
+            idx = int(key[1:])
+            if 0 <= idx < len(nodes) and nodes[idx].get_text().strip():
+                before = "".join(c.strip() for c in nodes[idx].get_text().split("\n"))
+                nodes[idx].set_text(str(new))
+                applied.append({"id": key, "原文": before, "改为": str(new)})
+        else:  # 兼容键：按文字内容全局替换
+            for node in nodes:
+                raw = node.get_text()
+                if not raw or not raw.strip():
+                    continue
+                merged = "".join(chunk.strip() for chunk in raw.split("\n"))
+                if merged == key:
+                    node.set_text(str(new))
+                    applied.append({"原文": key, "改为": str(new)})
     return applied
 
 
@@ -353,7 +382,22 @@ def self_check_preview(fig, destination, width_mm, dpi=300):
             "pixel_width": round(width_mm / 25.4 * dpi)}
 
 
-def export(fig, destination, stem, png=True, dpi=300):
+def is_draft(*fields):
+    """标题或来源仍为占位符即视为草稿态。"""
+    for value in fields:
+        v = str(value or "").strip()
+        if (not v or len(v) <= 2 or "待补" in v or "待填" in v or "〔" in v or "示例" in v
+                or "合成样本" in v or v.lower() in {"t", "test", "图"}):
+            return True
+    return False
+
+
+def export(fig, destination, stem, png=True, dpi=300, watermark=None):
+    """导出 SVG（永不带水印，保持可编辑与审计一致）与 PNG。
+
+    watermark 仅在写入 PNG 前临时叠加，写完即移除，因此不会污染 SVG 文字节点、
+    text_audit 清单或 tN 改字 id。用于草稿/合成样本，防止误当成成品贴入论文。
+    """
     try:
         with warnings.catch_warnings():
             warnings.filterwarnings("error", message=r"Glyph .* missing from font")
@@ -361,9 +405,18 @@ def export(fig, destination, stem, png=True, dpi=300):
             fig.canvas.draw()
             fig.savefig(destination / (stem + ".svg"), facecolor="white",
                         metadata={"Date": None, "Creator": "legal-paper-figure"})
+            stamped = None
+            if png and watermark:
+                stamped = fig.text(0.5, 0.5, watermark, transform=fig.transFigure,
+                                   rotation=28, ha="center", va="center", fontsize=42,
+                                   color="#8c8c8c", alpha=0.14, zorder=1000)
+                fig.canvas.draw()
             if png:
                 fig.savefig(destination / (stem + ".png"), dpi=dpi, facecolor="white",
                             metadata={"Software": "legal-paper-figure"})
+            if stamped is not None:
+                stamped.remove()
+                fig.canvas.draw()
     except UserWarning:
         raise UserError("E_LAYOUT", "图中文字超出字体覆盖或可用版面，请缩短标签或增大版面。") from None
 
@@ -1067,8 +1120,10 @@ def main():
         fit_to_print_width(fig, args.print_width_mm)
         summary["font_floor_bumped"] = enforce_min_font(fig, args.min_font_pt)
         summary["text_overrides_applied"] = apply_text_overrides(fig, args.text_overrides)
+        tag_text_ids(fig)  # 打稳定 id，供工作台"单击只改这一处"精准定位
         try:
             summary["title"] = title
+            summary["figure_number"] = args.figure_number
             summary["data_file"] = Path(args.input).name
             summary["columns"] = {"x_col": args.x_col, "y_col": args.y_col or "（每行计数）",
                                   "group_col": args.group_col or ""}
@@ -1081,7 +1136,8 @@ def main():
             summary["svg_text_mode"] = args.svg_text_mode
             summary["input_measure"] = "row_count" if args.count_rows else "value_column"
             with output_directory(args.out_dir, checked) as destination:
-                export(fig, destination, "chart", dpi=args.dpi)
+                export(fig, destination, "chart", dpi=args.dpi,
+                       watermark="草稿 · 未定稿" if is_draft(title, summary.get("source")) else None)
                 text_audit(fig, destination, "chart", args.svg_text_mode)
                 if args.self_check_mm:
                     summary["self_check"] = self_check_preview(

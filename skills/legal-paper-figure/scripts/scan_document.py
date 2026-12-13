@@ -56,19 +56,60 @@ CHART_MAP = {
     "治理网络": "framework governance",
 }
 
+# 规范主图型：单个合法 --chart-type token，使扫描清单可直接喂 render_batch。
+# 框架图（layered/governance/swimlane/quadrant）需用户补「结构文件」列，实证图补「数据文件/x列/y列」。
+CHART_PRIMARY = {
+    "构成与占比": "stacked_bar",
+    "趋势折线": "trend_line",
+    "箱线/分布": "box_plot",
+    "分组柱/比较": "grouped_bar",
+    "热力/交叉": "heatmap",
+    "桑基/流转": "sankey_flow",
+    "计数类": "grouped_bar",
+    "分层路径": "layered",
+    "流程步骤": "swimlane",
+    "原则层级": "layered",
+    "现行对照": "layered",
+    "多主体关系": "governance",
+    "权责分配": "governance",
+    "制度架构": "layered",
+    "治理网络": "governance",
+}
+FRAMEWORK_PRIMARY = {"layered", "governance", "swimlane", "quadrant"}
+
+# 与 render_batch 清单列名对齐：扫描先填能推断的列，数据/结构绑定列留空待用户补。
+MANIFEST_HEADER = ["图号", "图型", "标题", "输出名", "回答什么问题", "章节锚点",
+                   "数据文件", "x列", "y列", "分组列", "结构文件", "单位",
+                   "来源", "区间", "口径", "色阶", "排序", "占比",
+                   "场景", "图式族", "备选图型", "信号分"]
+
+HEADING_RE = re.compile(
+    r"^(#{1,4}\s"
+    r"|[一二三四五六七八九十]+、"
+    r"|（[一二三四五六七八九十\d]+）"
+    r"|第[一二三四五六七八九十百\d]+[章节節部篇]"
+    r"|\d+[\.、]\s*\S)")
+
+
 def split_paragraphs(text):
-    """按空行/标题行/编号行拆段落，返回 [(序号, 首行摘要, 全文)]。"""
+    """按空行 / markdown 标题 / 中文编号小标题拆段落，返回 [(标题, 正文)]。"""
     lines = text.split("\n")
     blocks = []
     current, heading = [], ""
     for line in lines:
         stripped = line.strip()
-        if re.match(r"^#{1,4}\s", stripped) or not stripped:
+        if not stripped:
             if current:
                 blocks.append((heading, "\n".join(current)))
                 current, heading = [], ""
-            if re.match(r"^#{1,4}\s", stripped):
-                heading = re.sub(r"^#+\s*", "", stripped)
+            continue
+        is_md = re.match(r"^#{1,4}\s", stripped)
+        is_num = bool(HEADING_RE.match(stripped)) and len(stripped) <= 30
+        if is_md or is_num:
+            if current:
+                blocks.append((heading, "\n".join(current)))
+                current = []
+            heading = re.sub(r"^#+\s*", "", stripped) if is_md else stripped
         else:
             current.append(stripped)
     if current:
@@ -115,29 +156,41 @@ def main():
         best_score, best_type = scores[best_scene]
         if best_score < args.min_score:
             continue
-        chart = CHART_MAP.get(best_type, "framework layered")
+        primary = CHART_PRIMARY.get(best_type, "grouped_bar")
         results.append({
-            "段落序号": index,
-            "标题": heading[:40],
+            "图型": primary,
+            "标题": (heading.strip() or body.split("\n", 1)[0].strip())[:40],
+            "回答什么问题": body[:60].replace("\n", " "),
+            "章节锚点": f"段落{index}",
+            "单位": "件",
+            "来源": "【待补资料来源】",
+            # 框架图补结构文件，实证图补数据文件/列名——扫描无法推断，留空待用户填
+            "数据文件": "" if primary in FRAMEWORK_PRIMARY else "【待补：脱敏CSV路径】",
+            "结构文件": "【待补：结构JSON路径】" if primary in FRAMEWORK_PRIMARY else "",
             "场景": best_scene,
-            "推荐图式": best_type,
-            "推荐图型": chart,
+            "图式族": best_type,
+            "备选图型": CHART_MAP.get(best_type, primary),
             "信号分": best_score,
-            "首行摘要": body[:60].replace("\n", " "),
         })
 
     results.sort(key=lambda r: -r["信号分"])
+    for seq, r in enumerate(results, 1):  # 补图号/输出名，使清单即开即用
+        r["图号"] = f"图{seq}"
+        r["输出名"] = f"fig{seq:02d}"
     if args.out:
         out = Path(args.out)
-        with out.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, ["段落序号", "标题", "场景", "推荐图式",
-                                        "推荐图型", "信号分", "首行摘要"])
+        with out.open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, MANIFEST_HEADER, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(results)
-        print(f"OK {out}（{len(results)} 个段落适合配图）")
+        print(f"OK {out}（{len(results)} 个段落适合配图，可直接作为 render_batch 清单使用；"
+              "补齐「数据文件/结构文件」等空列后运行：python scripts/render_batch.py " + str(out) + "）")
     else:
         for r in results:
-            print(f"[{r['场景']}] {r['标题'][:30]} → {r['推荐图式']} → {r['推荐图型']}")
+            print(f"[{r['场景']}] {r['图号']} 「{r['标题'][:30]}」 → 图型：{r['图型']}"
+                  f"（备选 {r['备选图型']}，图式族 {r['图式族']}，信号分 {r['信号分']}）")
+        if results:
+            print("\n提示：加 --out 清单.csv 可直接生成 render_batch 可用的图清单。")
     return 0
 
 

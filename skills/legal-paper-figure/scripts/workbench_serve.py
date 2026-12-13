@@ -17,6 +17,7 @@ PNG/SVG/审计文件始终一致。
 """
 import argparse
 import csv
+import re
 import json
 import subprocess
 import sys
@@ -101,7 +102,15 @@ footer{background:var(--bg-header);border-top:1px solid var(--border-hairline);
  justify-content:space-between}
 .fbar strong{color:#1C1E21;font-weight:600}
 #status{font-size:12.5px;min-height:18px;margin-top:8px}
-#status.bad{color:#a33}#status.good{color:#256d34}
+#status.bad{color:#a33}#status.good{color:#256d34}#status.pending{color:#6b6b6b}
+#canvas-stage.rendering #svg-host{opacity:.55;transition:opacity .12s}
+.pill{display:inline-block;min-width:44px;text-align:center;font-size:11px;line-height:1.5;
+ padding:1px 7px;margin-right:7px;border-radius:9px;border:1px solid transparent;vertical-align:middle}
+.pill.pok{background:#E7F3E9;color:#256d34;border-color:#BFE0C6}
+.pill.pno{background:#FBE9E7;color:#a33025;border-color:#F0C4BD}
+.pill.pend{background:#F1F2F4;color:#5b6167;border-color:#DADCE0}
+.pill.pcon{background:#EEEFF1;color:#6b6b6b;border-color:#DADCE0}
+#chk>div{padding:2px 0;font-size:12.5px}
 #popover{position:fixed;z-index:60;display:none;gap:6px;padding:6px;background:#fff;
  border:1px solid rgba(28,30,33,.22);border-radius:5px;box-shadow:0 10px 26px rgba(0,0,0,.18)}
 #popover input{padding:4px 7px;font:inherit;font-size:12.5px;border:1px solid var(--border-control);
@@ -129,13 +138,13 @@ select,input{width:100%;padding:7px 9px;border:1px solid var(--border-control);
  <div class="hleft">
   <span class="title">科研制图精修工作台</span>
   <select id="tpl" class="sci-select" aria-label="切换图型或构型"></select>
-  <select id="fs" class="sci-select" aria-label="字号档位">
-   <option value="1.0">字号：标准</option>
-   <option value="1.15">字号：放大一档</option>
-   <option value="1.3">字号：放大两档</option></select>
-  <select id="ramp" class="sci-select" aria-label="期刊印刷色阶">
-   <option value="cprint" selected>色阶：纯正黑白灰 C刊印刷版</option>
-   <option value="coolink">色阶：低饱和冷墨蓝科研版</option></select>
+   <select id="fs" class="sci-select" aria-label="图内文字大小" title="图内文字整体放大；先定版芯宽再看此项，过大可能溢出版面">
+    <option value="1.0">文字大小：标准（推荐）</option>
+    <option value="1.15">文字大小：偏大</option>
+    <option value="1.3">文字大小：特大（标签多时慎用）</option></select>
+   <select id="ramp" class="sci-select" aria-label="图表配色" title="黑白灰适合绝大多数法学期刊的灰度印刷；仅当期刊明确接受彩色插图时选冷色">
+    <option value="cprint" selected>配色：黑白灰（期刊印刷通用）</option>
+    <option value="coolink">配色：冷色（仅当期刊接受彩图）</option></select>
   <button id="btn-boundary" class="sci-btn is-active" aria-pressed="true"
    title="显示或隐藏制度边界外的虚线域分区">外围系统虚线域：显示</button>
   <button id="btn-155" class="sci-btn" aria-pressed="false"
@@ -195,7 +204,8 @@ select,input{width:100%;padding:7px 9px;border:1px solid var(--border-control);
  <div id="status-bar" style="color:#1C1E21;font-weight:600"></div>
 </div></footer>
 
-<div id="popover"><input id="popInput"><button class="sci-btn is-primary" id="popSave">改字</button>
+<div id="popover"><div id="popHint" style="font-size:11px;color:#666;margin-bottom:2px"></div>
+ <input id="popInput"><button class="sci-btn is-primary" id="popSave">改这一处</button>
  <button class="sci-btn" id="popCancel">取消</button></div>
 
 <div class="modal" id="jsonModal"><div class="box">
@@ -223,38 +233,57 @@ function payload(){return {file:el("file").value,tpl:el("tpl").value,
  dpi:el("dpi").value,fig:el("fig")?el("fig").value:"",src:el("src")?el("src").value:"",
  per:el("per")?el("per").value:"",scp:el("scp")?el("scp").value:"",
  boundary:el("btn-boundary").classList.contains("is-active")};}
-let timer=null,seq=0,busy=false;
-function schedule(){clearTimeout(timer);timer=setTimeout(gen,600);}
+let timer=null,seq=0,busy=false,dirty=false,LAST_PT=null;
+function schedule(){clearTimeout(timer);timer=setTimeout(gen,450);}
 async function gen(){
- if(busy)return;busy=true;const mine=++seq;
+ if(busy){dirty=true;return;}        // 渲染飞行中：标记待补渲，不丢最新参数
+ busy=true;const mine=++seq;
+ const stage=document.getElementById("canvas-stage");if(stage)stage.classList.add("rendering");
  el("status").textContent="渲染中…";el("status").className="";
  try{
-  const r=await fetch("/api/render",{method:"POST",
-   headers:{"Content-Type":"application/json"},body:JSON.stringify(payload())});
-  if(mine!==seq){busy=false;return;}
-  const j=await r.json();
-  if(!j.ok){el("status").textContent="失败："+j.error;el("status").className="bad";busy=false;return;}
-  el("svg-host").innerHTML=j.svg;
-  bindTextEditing();
-  el("cap").textContent=j.caption||"";el("cap").style.display=j.caption?"block":"none";
-  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("")
-   +(j.manual||[]).map(m=>`<div><span class="pill pend">人工</span>${m.item}</div>`).join("");
-  el("mTpl").textContent=el("tpl").selectedOptions[0].text;
-  el("mPt").textContent=(j.font_pt??"—")+"pt";el("mN").textContent=j.n??"—";
-  el("mFont").textContent=j.font||"—";el("mDir").textContent=j.dir||"—";
-  el("status-bar").textContent=j.meets?"已渲染 · 全部自动项通过":"已渲染 · 存在待处理项";
-  el("status").textContent=j.meets?"完成 — 印刷有效字号 "+j.font_pt+"pt":"完成 — 有效字号 "+j.font_pt+"pt 低于 9pt，建议缩短标签或拆图";
-  el("status").className=j.meets?"good":"bad";
- }catch(e){if(mine===seq){el("status").textContent="请求失败："+e.message;el("status").className="bad";}}
- busy=false;
+   const r=await fetch("/api/render",{method:"POST",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify(payload())});
+   if(mine!==seq){busy=false;if(dirty){dirty=false;gen();}return;}
+   const j=await r.json();
+   if(!j.ok){el("status").textContent="失败："+j.error;el("status").className="bad";busy=false;
+     if(stage)stage.classList.remove("rendering");return;}
+   el("svg-host").innerHTML=j.svg;
+   bindTextEditing();
+   el("cap").textContent=j.caption||"";el("cap").style.display=j.caption?"block":"none";
+   el("chk").innerHTML=renderChecks(j);
+   el("mTpl").textContent=el("tpl").selectedOptions[0].text;
+   el("mPt").textContent=(j.font_pt??"—")+"pt";el("mN").textContent=j.n??"—";LAST_PT=j.font_pt;
+   el("mFont").textContent=j.font||"—";el("mDir").textContent=j.dir||"—";
+   el("status-bar").textContent={ok:"已渲染 · 结构合法，可进入人工核对",
+     pending:"已渲染 · 结构就绪，内容待补全",fail:"已渲染 · 质量待修复"}[j.verdict_level]||"已渲染";
+   el("status").textContent=(j.verdict||"已渲染")+"（印刷有效字号 "+(j.font_pt??"—")+"pt）";
+   el("status").className=j.verdict_level==="ok"?"good":(j.verdict_level==="pending"?"pending":"bad");
+  }catch(e){if(mine===seq){el("status").textContent="请求失败："+e.message;el("status").className="bad";}}
+  if(stage)stage.classList.remove("rendering");
+  busy=false;
+  if(dirty){dirty=false;gen();}       // 补渲飞行期间的最后一次改动
 }
-let popNode=null;
+let popNode=null,popId=null;
+function renderChecks(j){
+ const pill=c=>c.passed?'<span class="pill pok">通过</span>'
+   :(c.kind==="content"?'<span class="pill pcon">待补全</span>':'<span class="pill pno">不合格</span>');
+ return (j.checks||[]).map(c=>`<div>${pill(c)}${c.item}</div>`).join("")
+  +(j.manual||[]).map(m=>`<div title="${(m.how||"").replace(/"/g,"&quot;")}"><span class="pill pend">人工</span>${m.item}`
+    +(m.how?`<div style="margin-left:51px;color:#5b6167;font-size:11.5px">${m.how}</div>`:"")+`</div>`).join("");
+}
+function gidOf(el){while(el){const i=el.getAttribute&&el.getAttribute("id");
+ if(i&&/^t\d+$/.test(i))return i;el=el.parentNode;}return null;}
 function bindTextEditing(){
  el("svg-host").querySelectorAll("text").forEach(t=>{
+  t.style.cursor="pointer";
   t.addEventListener("click",ev=>{
-   ev.stopPropagation();popNode=t;
-   const pop=el("popover");el("popInput").value=t.textContent;
-   pop.style.display="flex";
+   ev.stopPropagation();popNode=t;popId=gidOf(t);
+   if(!popId){el("status").textContent="该元素暂不支持精确定位";el("status").className="bad";return;}
+   const cur=t.textContent;
+   const same=[...el("svg-host").querySelectorAll("text")].filter(x=>x.textContent.trim()===cur.trim()).length;
+   el("popHint").textContent=`只改你点中的这一处${same>1?`（图内有 ${same} 处同名「${cur.trim()}」，其余不动）`:""}`;
+   el("popInput").value=cur;
+   const pop=el("popover");pop.style.display="flex";
    const r=t.getBoundingClientRect();
    pop.style.left=Math.max(8,r.left+window.scrollX)+"px";
    pop.style.top=(r.bottom+window.scrollY+6)+"px";
@@ -263,18 +292,18 @@ function bindTextEditing(){
  });
 }
 el("popSave").addEventListener("click",async()=>{
- if(!popNode)return;
- const old=popNode.textContent.trim(),nv=el("popInput").value.trim();
- if(!nv||nv===old){el("popover").style.display="none";return;}
- el("popover").style.display="none";
- const r=await fetch("/api/text-edit",{method:"POST",
-  headers:{"Content-Type":"application/json"},body:JSON.stringify({old:old,new:nv})});
- const j=await r.json();
- if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
-  el("status").textContent="已改字并复渲染（PNG 同步更新，替换已记录进审计）";
-  el("status").className="good";
-  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("");}
- else{el("status").textContent="改字失败："+(j.error||"未知");el("status").className="bad";}
+  if(!popNode||!popId)return;
+  const nv=el("popInput").value.trim();
+  if(!nv||nv===popNode.textContent.trim()){el("popover").style.display="none";return;}
+  el("popover").style.display="none";
+  const r=await fetch("/api/text-edit",{method:"POST",
+   headers:{"Content-Type":"application/json"},body:JSON.stringify({id:popId,new:nv})});
+  const j=await r.json();
+  if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
+   el("status").textContent=`已精准改字并复渲染（${popId} 一处，PNG/审计同步更新）`;
+   el("status").className="good";
+   el("chk").innerHTML=renderChecks(j);}
+  else{el("status").textContent="改字失败："+(j.error||"未知");el("status").className="bad";}
 });
 el("popCancel").addEventListener("click",()=>el("popover").style.display="none");
 document.addEventListener("click",e=>{
@@ -284,7 +313,12 @@ el("btn-155").addEventListener("click",()=>{
  const on=el("btn-155").classList.toggle("is-active");
  el("ruler-155mm").classList.toggle("on",on);
  el("btn-155").setAttribute("aria-pressed",on);
- el("btn-155").textContent="155 mm Word 实寸自检"+(on?"：开":"");});
+ el("btn-155").textContent="155 mm Word 实寸自检"+(on?"：开":"");
+ if(on){const pt=LAST_PT;
+  el("status").textContent=pt==null?"已切到 155mm 实寸视图（先渲染出图才能自检）":
+   `155mm 实寸自检：当前最小文字 ${pt}pt ${pt>=9?"✓ 达标（≥9pt）":"✗ 低于 9pt，建议缩短标签或拆图"}`;
+  el("status").className=pt!=null&&pt<9?"bad":"good";}
+ else el("status").textContent="已关闭 155mm 实寸视图";});
 el("btn-boundary").addEventListener("click",()=>{
  const on=el("btn-boundary").classList.toggle("is-active");
  el("btn-boundary").setAttribute("aria-pressed",on);
@@ -309,7 +343,7 @@ el("jsonApply").addEventListener("click",async()=>{
  el("status").textContent=j.ok?"结构已更新并复渲染":"结构应用失败："+(j.error||"");
  el("status").className=j.ok?"good":"bad";
  if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
-  el("chk").innerHTML=(j.checks||[]).map(c=>`<div><span class="pill ${c.passed?"pok":"pno"}">${c.passed?"通过":"未过"}</span>${c.item}</div>`).join("");}});
+  el("chk").innerHTML=renderChecks(j);}});
 ["x","y","g","unit","mode","dir","sortx","mult","vals","focus","focusx","cjk","fs","ramp","w","dpi","fig","src","per","scp","file","title"]
  .forEach(id=>{const n=el(id);if(n)n.addEventListener("change",schedule);});
 gen();
@@ -493,6 +527,10 @@ def build_state(target):
         "n": stats.get("n"),
         "font_pt": (stats.get("print_size") or {}).get("min_font_pt_at_target"),
         "font": (stats.get("fonts") or {}).get("chinese"),
+        "meets": bool((stats.get("print_size") or {}).get("meets_9pt_at_target")),
+        "verdict": delivery.get("verdict", ""),
+        "verdict_level": delivery.get("verdict_level",
+                                      "ok" if delivery.get("auto_failed", 0) == 0 else "fail"),
         "dir": str(target.relative_to(ROOT)) if target.is_relative_to(ROOT) else str(target),
         "files": sorted(p.name for p in target.iterdir() if p.is_file()) if target.is_dir() else [],
     }
@@ -515,8 +553,7 @@ def apply_overrides_and_rerender():
     state = build_state(base)
     LAST.update({"svg": state["svg"], "caption": state["caption"],
                  "checks": state["checks"], "manual": state["manual"]})
-    return {"ok": True, "svg": state["svg"], "checks": state["checks"],
-            "n": state["n"], "font_pt": state["font_pt"]}
+    return {"ok": True, **state}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -571,7 +608,12 @@ class Handler(BaseHTTPRequestHandler):
             target = {"svg": svg, "png": png, "cap": cap}.get(kind)
             if not target or not target.exists():
                 return self._send(404, "not found", "text/plain")
-            dl = "attachment; filename*=UTF-8''" + quote(target.name)
+            # 友好文件名：图号_图型_标题，避免多图下载时全叫 chart.png 互相覆盖
+            summary = load(base / "stats_summary.json") or load(base / "framework_summary.json") or {}
+            raw = " ".join(x for x in (summary.get("figure_number"), summary.get("chart_type"),
+                                       summary.get("title")) if x)
+            stem = re.sub(r'[\\/:*?"<>|〔〕（）()\s]+', "_", raw).strip("_")[:60] or target.stem
+            dl = "attachment; filename*=UTF-8''" + quote(stem + target.suffix)
             ctype = {"svg": "image/svg+xml", "png": "image/png"}.get(kind,
                                                                      "text/markdown; charset=utf-8")
             return self._send(200, target.read_bytes(), ctype,
@@ -626,14 +668,7 @@ class Handler(BaseHTTPRequestHandler):
             LAST = {"ok": True, "dir": state["dir"], "svg": state["svg"],
                     "caption": state["caption"], "checks": state["checks"],
                     "manual": state["manual"], "stats": state["stats"]}
-            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
-                                             "caption": state["caption"],
-                                             "checks": state["checks"],
-                                             "manual": state["manual"],
-                                             "font_pt": state["font_pt"],
-                                             "n": state["n"],
-                                             "font": state["font"],
-                                             "dir": state["dir"]}), "application/json")
+            return self._send(200, jsonable({"ok": True, **state}), "application/json")
 
         if path == "/api/text-edit":
             if not LAST or not LAST.get("dir"):
@@ -642,11 +677,11 @@ class Handler(BaseHTTPRequestHandler):
             base = ROOT / LAST["dir"]
             ov_path = base / "text_overrides.json"
             overrides = load(ov_path) or {}
-            old, new = str(body.get("old", "")), str(body.get("new", ""))
-            if not old:
-                return self._send(200, jsonable({"ok": False, "error": "原文为空"}),
+            tid, new = str(body.get("id", "")), str(body.get("new", ""))
+            if not re.fullmatch(r"t\d+", tid):
+                return self._send(200, jsonable({"ok": False, "error": "缺少有效的文字定位 id"}),
                                   "application/json")
-            overrides[old] = new
+            overrides[tid] = new  # 精准键：复渲染只改这一处，不动同名项
             ov_path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2) + "\n",
                                encoding="utf-8")
             cmd = list(LAST_CMD)
@@ -666,9 +701,7 @@ class Handler(BaseHTTPRequestHandler):
             state = build_state(new_out)
             LAST.update({"svg": state["svg"], "caption": state["caption"],
                          "checks": state["checks"], "manual": state["manual"]})
-            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
-                                             "checks": state["checks"],
-                                             "n": state["n"], "font_pt": state["font_pt"]}),
+            return self._send(200, jsonable({"ok": True, **state}),
                               "application/json")
 
         if path == "/api/structure":
@@ -690,9 +723,7 @@ class Handler(BaseHTTPRequestHandler):
             state = build_state(ROOT / result["dir"])
             LAST.update({"svg": state["svg"], "caption": state["caption"],
                          "checks": state["checks"], "manual": state["manual"]})
-            return self._send(200, jsonable({"ok": True, "svg": state["svg"],
-                                             "checks": state["checks"],
-                                             "font_pt": state["font_pt"]}), "application/json")
+            return self._send(200, jsonable({"ok": True, **state}), "application/json")
 
         return self._send(404, "{}", "application/json")
 

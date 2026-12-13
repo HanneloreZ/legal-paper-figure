@@ -33,6 +33,15 @@ def placeholder(text):
             or t.lower() in {"t", "test", "示例", "图"})
 
 
+# 「内容待补全」类检查项：未填标题/来源属于「用户尚未完成输入」，是中性提示（灰色），
+# 不等于产物质量不合格。其余自动项（字号、字体、数值一致、结构闭合等）才是质量类（红色）。
+CONTENT_ITEMS = {"图题非占位符", "来源注三要素已填写", "来源/依据已填写"}
+
+
+def classify(name):
+    return "content" if name in CONTENT_ITEMS else "quality"
+
+
 def check_empirical(summary, audit, caption_text, target_mm):
     checks = []
     stats = summary.get("stats") or summary
@@ -168,7 +177,16 @@ def run(out_dir, target_mm):
              (check_framework(framework, audit, caption) if framework else [])
 
     auto_pass = [c for c in checks if c[1]]
-    auto_fail = [c for c in checks if not c[1]]
+    quality_fail = [c for c in checks if not c[1] and classify(c[0]) == "quality"]
+    content_pending = [c for c in checks if not c[1] and classify(c[0]) == "content"]
+    auto_fail = quality_fail + content_pending
+    # 三级结论：质量不合格（红） > 内容待补全（灰） > 结构合法可进入人工核对（正常）
+    if quality_fail:
+        verdict_level, verdict = "fail", "质量不合格，修复后再贴入论文"
+    elif content_pending:
+        verdict_level, verdict = "pending", "结构已就绪，内容待补全（图题、来源注等）"
+    else:
+        verdict_level, verdict = "ok", "结构合法，可进入人工核对"
     manual = [
         ("字体回退复核",
          "若摘要 fonts 中 latin_fallback 或 cjk_fallback 为 true，投稿前确认期刊接受替代字体，"
@@ -191,31 +209,43 @@ def run(out_dir, target_mm):
         "kind": "empirical" if empirical else "framework",
         "chart_type": (empirical or framework or {}).get("chart_type"),
         "print_width_mm": target_mm,
-        "auto": [{"item": n, "passed": ok, "evidence": ev} for n, ok, ev in checks],
+        "auto": [{"item": n, "passed": ok, "kind": classify(n), "evidence": ev}
+                 for n, ok, ev in checks],
         "auto_passed": len(auto_pass),
         "auto_failed": len(auto_fail),
+        "quality_failed": len(quality_fail),
+        "content_pending": len(content_pending),
         "manual_pending": [{"item": n, "how": how} for n, how in manual],
-        "verdict": ("可进入人工核对" if not auto_fail else "存在未通过项，先修复再贴入论文"),
+        "verdict": verdict,
+        "verdict_level": verdict_level,
         "files": sorted(p.name for p in root.iterdir() if p.is_file()),
     }
     (root / "delivery_check.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    badge = {"ok": "✅", "pending": "◽", "fail": "❌"}[verdict_level]
     lines = [f"# 交付核对 · {result['chart_type']}", "",
-             f"结论：**{result['verdict']}**（自动判定通过 {result['auto_passed']} 项，"
-             f"未通过 {result['auto_failed']} 项）", "", "## 自动判定", ""]
+             f"结论：{badge} **{result['verdict']}**（质量未过 {result['quality_failed']} 项，"
+             f"内容待补 {result['content_pending']} 项，自动通过 {result['auto_passed']} 项）",
+             "", "## 自动判定", ""]
     for n, ok, ev in checks:
-        lines.append(f"- [{'x' if ok else ' '}] {n}｜{ev}")
+        mark = "x" if ok else ("·" if classify(n) == "content" else " ")
+        tag = "（内容待补）" if (not ok and classify(n) == "content") else \
+              ("（质量不合格）" if not ok else "")
+        lines.append(f"- [{mark}] {n}｜{ev}{tag}")
     lines += ["", "## 需人工核对", ""]
     for n, how in manual:
         lines.append(f"- {n}：{how}")
     (root / "核对清单.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(f"结论：{result['verdict']}（自动 {result['auto_passed']} 通过 / "
-          f"{result['auto_failed']} 未通过，人工待核 {len(manual)} 项）")
+    print(f"{badge} 结论：{result['verdict']}（质量 {result['quality_failed']} 不合格 / "
+          f"内容 {result['content_pending']} 待补 / 自动通过 {result['auto_passed']}，"
+          f"人工待核 {len(manual)} 项）")
     for n, ok, ev in checks:
-        print(f"  [{'OK' if ok else 'NO'}] {n} — {ev}")
-    return 0 if not auto_fail else 1
+        flag = "OK" if ok else ("待补" if classify(n) == "content" else "不合格")
+        print(f"  [{flag}] {n} — {ev}")
+    # 仅质量不合格返回非零；内容待补全是正常中间态，不算失败
+    return 1 if quality_fail else 0
 
 
 def main():

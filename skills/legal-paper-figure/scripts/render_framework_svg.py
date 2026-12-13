@@ -7,9 +7,10 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, enforce_min_font,
-                                     export, fit_to_print_width, fonts, label, output_directory,
-                                     plotting, print_size_report, self_check_preview, text_audit)
+from render_empirical_chart import (CJK_STYLE_PRESETS, INK, apply_font_scale, apply_text_overrides,
+                                     enforce_min_font, export, fit_to_print_width, fonts, is_draft, label,
+                                     output_directory, plotting, print_size_report, self_check_preview,
+                                     tag_text_ids, text_audit)
 
 # 构型预设：从期刊范式与工作台范式中抽象出的可编辑骨架，只生成结构 JSON，
 # 渲染仍由本脚本完成，避免前端即兴作图带来的数值与文字失真。
@@ -512,7 +513,10 @@ def main():
             else:
                 description = description or "本图分组列出材料确认的要点。"
             with output_directory(args.out_dir, checked) as destination:
-                export(fig, destination, "framework", png=not args.svg_only, dpi=args.dpi)
+                summary_fw = apply_text_overrides(fig, args.text_overrides)
+                tag_text_ids(fig)  # 打稳定 id，供工作台"单击只改这一处"精准定位
+                export(fig, destination, "framework", png=not args.svg_only, dpi=args.dpi,
+                       watermark="草稿 · 未定稿" if is_draft(title, source) else None)
                 text_audit(fig, destination, "framework", args.svg_text_mode)
                 self_check_info = (self_check_preview(fig, destination, args.self_check_mm,
                                                       max(args.dpi, 300))
@@ -527,6 +531,7 @@ def main():
                         "建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。")
                 manifest = {
                     "chart_type": "framework_" + mode, "title": title, "source": source,
+                    "figure_number": args.figure_number,
                 "fonts": details,
                     "cjk_style": args.cjk_style, "font_scale": args.font_scale,
                     "font_scale_applied": fitted, "font_floor_bumped": font_floor,
@@ -537,7 +542,8 @@ def main():
                     "relations": [{"from": start, "to": end,
                                    **({"label": relation} if relation else {})}
                                   for start, end, relation in edges],
-                    "text_status": "待补依据" if source == "【待补依据】" else "待人工复核"}
+                     "text_status": "待补依据" if source == "【待补依据】" else "待人工复核",
+                     "text_overrides_applied": summary_fw}
                 if quadrant_payload:
                     manifest["quadrant"] = quadrant_payload
                     manifest["nodes"] = sum(len(cell["items"]) for cell in quadrant_payload["cells"])
