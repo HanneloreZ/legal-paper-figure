@@ -157,7 +157,7 @@ select,input{width:100%;padding:7px 9px;border:1px solid var(--border-control);
    value="__DEFAULT_DATA__" placeholder="数据文件路径（框架图可留空）">
   <button id="btn-json" class="sci-btn" title="查看、编辑并提交结构或参数 JSON">JSON 文本 / 编辑</button>
   <button id="btn-svg" class="sci-btn" title="下载保留真文字节点的可编辑矢量 SVG">下载可编辑 .svg</button>
-  <button id="btn-png" class="sci-btn is-primary" title="以 600 DPI 渲染纯白底 PNG，直接拖入 Word 排版">下载 Word 高清 PNG (600 DPI)</button>
+  <button id="btn-png" class="sci-btn is-primary" title="下载当前渲染的 PNG。如需 600 DPI，请先在位图设置中选择并等待渲染完成">下载当前 PNG</button>
  </div>
 </div></header>
 
@@ -252,7 +252,7 @@ async function gen(){
    bindTextEditing();
    el("cap").textContent=j.caption||"";el("cap").style.display=j.caption?"block":"none";
    el("chk").innerHTML=renderChecks(j);
-   el("mTpl").textContent=el("tpl").selectedOptions[0].text;
+   el("mTpl").textContent=el("tpl").selectedOptions[0]?.text||"—";
    el("mPt").textContent=(j.font_pt??"—")+"pt";el("mN").textContent=j.n??"—";LAST_PT=j.font_pt;
    el("mFont").textContent=j.font||"—";el("mDir").textContent=j.dir||"—";
    el("status-bar").textContent={ok:"已渲染 · 结构合法，可进入人工核对",
@@ -302,6 +302,7 @@ el("popSave").addEventListener("click",async()=>{
    headers:{"Content-Type":"application/json"},body:JSON.stringify({id:popId,new:nv})});
   const j=await r.json();
   if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
+   el("mDir").textContent=j.dir;
    el("status").textContent=`已精准改字并复渲染（${popId} 一处，PNG/审计同步更新）`;
    el("status").className="good";
    el("chk").innerHTML=renderChecks(j);}
@@ -330,7 +331,7 @@ el("btn-reset").addEventListener("click",()=>{
  el("w").value="150";el("dpi").value="300";el("mode").value="count";el("dir").value="v";
  el("sortx").value="none";el("mult").value="off";el("vals").value="off";el("fig").value="";schedule();});
 el("btn-svg").addEventListener("click",()=>window.open("/api/download?type=svg"));
-el("btn-png").addEventListener("click",()=>window.open("/api/download?type=png&dpi=600"));
+el("btn-png").addEventListener("click",()=>window.open("/api/download?type=png"));
 el("btn-json").addEventListener("click",async()=>{
  const j=await (await fetch("/api/json")).json();
  el("jsonTitle").textContent=j.kind;el("jsonText").value=j.text;
@@ -345,8 +346,11 @@ el("jsonApply").addEventListener("click",async()=>{
  el("status").textContent=j.ok?"结构已更新并复渲染":"结构应用失败："+(j.error||"");
  el("status").className=j.ok?"good":"bad";
  if(j.ok){el("svg-host").innerHTML=j.svg;bindTextEditing();
+  el("file").value=j.file;el("tpl").value=j.tpl;
+  el("cap").textContent=j.caption||"";el("cap").style.display=j.caption?"block":"none";
+  el("mDir").textContent=j.dir;el("mTpl").textContent=el("tpl").selectedOptions[0]?.text||j.tpl;
   el("chk").innerHTML=renderChecks(j);}});
-["x","y","g","unit","mode","dir","sortx","mult","vals","focus","focusx","cjk","fs","ramp","w","dpi","fig","src","per","scp","file","title"]
+["tpl","x","y","g","unit","mode","dir","sortx","mult","vals","focus","focusx","cjk","fs","ramp","w","dpi","fig","src","per","scp","file","title"]
  .forEach(id=>{const n=el(id);if(n)n.addEventListener("change",schedule);});
 gen();
 </script></body></html>
@@ -371,7 +375,7 @@ def jsonable(value):
 
 def inside(path_text):
     try:
-        target = Path(path_text).resolve()
+        target = (ROOT / path_text).resolve()
     except OSError:
         return None
     return target if target.is_relative_to(ROOT) else None
@@ -538,24 +542,14 @@ def build_state(target):
     }
 
 
-def apply_overrides_and_rerender():
-    """改词复渲染：在最近命令上追加 --text-overrides 后重新执行。"""
-    base = ROOT / LAST["dir"]
-    ov_path = base / "text_overrides.json"
-    cmd = list(LAST_CMD)
-    if "--text-overrides" not in cmd:
-        cmd += ["--text-overrides", str(ov_path)]
-    else:
-        index = cmd.index("--text-overrides")
-        cmd[index + 1] = str(ov_path)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode:
-        tail = (proc.stderr or proc.stdout).strip().splitlines()
-        return {"ok": False, "error": tail[-1] if tail else "复渲染失败"}
-    state = build_state(base)
-    LAST.update({"svg": state["svg"], "caption": state["caption"],
-                 "checks": state["checks"], "manual": state["manual"]})
-    return {"ok": True, **state}
+def save_input(name, value):
+    """保存工作台输入快照，不覆盖原稿或改写缓存所指向的旧版本。"""
+    data = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    path = ROOT / "out" / "工作台" / "inputs" / hashlib.sha256(data).hexdigest() / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_bytes(data)
+    return path
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -612,8 +606,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, "not found", "text/plain")
             # 友好文件名：图号_图型_标题，避免多图下载时全叫 chart.png 互相覆盖
             summary = load(base / "stats_summary.json") or load(base / "framework_summary.json") or {}
-            raw = " ".join(x for x in (summary.get("figure_number"), summary.get("chart_type"),
-                                       summary.get("title")) if x)
+            parts = (summary.get("figure_number"), summary.get("chart_type"), summary.get("title"))
+            raw = " ".join(str(x) for x in parts if x)
             stem = re.sub(r'[\\/:*?"<>|〔〕（）()\s]+', "_", raw).strip("_")[:60] or target.stem
             dl = "attachment; filename*=UTF-8''" + quote(stem + target.suffix)
             ctype = {"svg": "image/svg+xml", "png": "image/png"}.get(kind,
@@ -623,6 +617,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/json":
             if LAST and LAST.get("dir"):
                 base = ROOT / LAST["dir"]
+                if LAST_CMD and Path(LAST_CMD[1]).name == "render_framework_svg.py":
+                    source = Path(LAST_CMD[2])
+                    if source.is_file():
+                        return self._send(200, jsonable({"ok": True, "kind": "chart.json",
+                                                         "text": source.read_text(encoding="utf-8-sig")}),
+                                          "application/json")
                 for name, label in (("chart.json", "chart.json（结构 / 参数）"),
                                     ("render_params.json", "render_params.json（渲染参数）")):
                     if (base / name).exists():
@@ -637,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_only():
             return self._send(403, "forbidden", "text/plain")
-        global LAST, LAST_CMD
+        global LAST, LAST_OVERRIDES
         path = urlparse(self.path).path
         length = int(self.headers.get("Content-Length", 0))
         try:
@@ -647,40 +647,23 @@ class Handler(BaseHTTPRequestHandler):
                               "application/json")
 
         if path == "/api/render":
-            PARAMS.clear()
-            PARAMS.update(body if isinstance(body, dict) else {})
-            cmd, out_dir, is_framework, error = build_render(PARAMS)
-            if error:
-                return self._send(200, jsonable({"ok": False, "error": error}),
-                                  "application/json")
-            state, err = cached_render(cmd, out_dir, PARAMS.get("w") or 150)
-            if err:
-                return self._send(200, jsonable({"ok": False, "error": err}), "application/json")
-            LAST_CMD = list(cmd)
-            LAST = {"ok": True, "dir": state["dir"], "svg": state["svg"],
-                    "caption": state["caption"], "checks": state["checks"],
-                    "manual": state["manual"], "stats": state["stats"]}
-            return self._send(200, jsonable({"ok": True, **state}), "application/json")
+            result = render_via(body if isinstance(body, dict) else {})
+            if not result.get("ok"):
+                return self._send(200, jsonable(result), "application/json")
+            return self._send(200, jsonable({"ok": True, **result["state"]}), "application/json")
 
         if path == "/api/text-edit":
             if not LAST or not LAST.get("dir"):
                 return self._send(200, jsonable({"ok": False, "error": "尚无渲染结果"}),
                                   "application/json")
-            base = ROOT / LAST["dir"]
-            ov_path = base / "text_overrides.json"
-            overrides = load(ov_path) or {}
+            overrides = dict(LAST_OVERRIDES or {})
             tid, new = str(body.get("id", "")), str(body.get("new", ""))
             if not re.fullmatch(r"t\d+", tid):
                 return self._send(200, jsonable({"ok": False, "error": "缺少有效的文字定位 id"}),
                                   "application/json")
             overrides[tid] = new  # 精准键：复渲染只改这一处，不动同名项
-            ov_path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2) + "\n",
-                               encoding="utf-8")
-            cmd = list(LAST_CMD)
-            if "--text-overrides" not in cmd:
-                cmd += ["--text-overrides", str(ov_path)]
-            else:
-                cmd[cmd.index("--text-overrides") + 1] = str(ov_path)
+            ov_path = save_input("text_overrides.json", overrides)
+            cmd = LAST_CMD + ["--text-overrides", str(ov_path)]
             new_out = ROOT / "out" / "工作台" / f"r{int(time.time() * 1000) % 100000000}"
             if "--out-dir" in cmd:
                 cmd[cmd.index("--out-dir") + 1] = str(new_out)
@@ -688,9 +671,8 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 return self._send(200, jsonable({"ok": False, "error": err}),
                                   "application/json")
-            LAST["dir"] = state["dir"]
-            LAST.update({"svg": state["svg"], "caption": state["caption"],
-                         "checks": state["checks"], "manual": state["manual"]})
+            LAST_OVERRIDES = overrides
+            LAST = {"ok": True, **state}
             return self._send(200, jsonable({"ok": True, **state}),
                               "application/json")
 
@@ -702,19 +684,18 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     return self._send(200, jsonable({"ok": False, "error": "结构 JSON 语法有误"}),
                                       "application/json")
-            target = ROOT / "chart.json"
-            target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            payload = dict(PARAMS)
-            payload["file"] = "chart.json"
-            payload["tpl"] = "fw:" + doc.get("layout", "layered")
+            if not isinstance(doc, dict) or not isinstance(doc.get("layout", "layered"), str):
+                return self._send(200, jsonable({"ok": False, "error": "请提供框架结构 JSON 对象"}),
+                                  "application/json")
+            target = save_input("chart.json", doc)
+            payload = dict(PARAMS, file=target.relative_to(ROOT).as_posix(),
+                           tpl="fw:" + doc.get("layout", "layered"))
             result = render_via(payload)
             if not result.get("ok"):
                 return self._send(200, jsonable(result), "application/json")
-            state = result["state"]
-            LAST.update({"svg": state["svg"], "caption": state["caption"],
-                         "checks": state["checks"], "manual": state["manual"]})
-            return self._send(200, jsonable({"ok": True, **state}), "application/json")
-
+            return self._send(200, jsonable({"ok": True, **result["state"],
+                                             "file": payload["file"], "tpl": payload["tpl"]}),
+                              "application/json")
         return self._send(404, "{}", "application/json")
 
     def log_message(self, *args):
@@ -781,13 +762,20 @@ def cached_render(cmd, out_dir, target_mm):
 
 
 def render_via(payload):
-    """与 /api/render 相同的渲染入口（供结构应用复用），走同一缓存。"""
-    cmd, out_dir, is_framework, error = build_render(payload)
+    """常规渲染和结构应用共用缓存及最近成功版本。"""
+    cmd, out_dir, _, error = build_render(payload)
     if error:
         return {"ok": False, "error": error}
     state, err = cached_render(cmd, out_dir, payload.get("w") or 150)
     if err:
         return {"ok": False, "error": err}
+    # 成功（含缓存命中）才切换预览、下载和后续改字所用的版本。
+    global LAST, LAST_CMD, LAST_OVERRIDES
+    PARAMS.clear()
+    PARAMS.update(payload)
+    LAST_CMD = list(cmd)
+    LAST_OVERRIDES = {}
+    LAST = {"ok": True, **state}
     return {"ok": True, "dir": state["dir"], "state": state, "cached": state.get("cached", False)}
 
 
