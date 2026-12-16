@@ -1022,6 +1022,10 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
             wedge.set_hatch(hatch)
         ax.legend(wedges, share, loc="center left", bbox_to_anchor=(1.02, 0.5),
                   frameon=False, fontsize=9)
+        # 饼图补 in-figure 单位标签，与其它实证模板（r20 已统一 sankey/heatmap/table/纵向图）一致，
+        # 采用同样的 `单位：{unit}` 冒号式；字号 9、常规字重、#4A4A4A 灰，置顶部避开右侧图例。
+        ax.set_title(f"单位：{unit}", loc="center", fontsize=9,
+                     fontweight="normal", color="#4A4A4A", pad=10)
     else:
         xx = list(map(int, x_labels)) if chart == "trend_line" else list(range(len(x_labels)))
         ax.set_axisbelow(True)
