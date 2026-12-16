@@ -44,16 +44,17 @@ def _node_label(label, items, expand, font_pt=11):
         return (f'<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="2" CELLPADDING="1">'
                 f'<TR><TD><B><FONT POINT-SIZE="{font_pt}">{hescape(label)}</FONT></B></TD></TR>'
                 f'{rows}</TABLE>>')
-    return '"' + label.replace('"', '\\"').replace("\n", "\\n") + '"'
+    return '"' + "\\n".join(FL.wrap_label(label, max_w_pt=110.0, font_pt=11)).replace('"', '\\"') + '"'
 
 
 def build_dot(mode, sections, nodes, edges, boundaries, title="", fontname="Noto Sans CJK SC"):
     """生成 DOT 源码。nodes: {id:(section,label,type,meta)}；edges: [(s,d,label,kind)]。"""
     lines = ["digraph G {",
-             '  graph [rankdir=TB, splines=ortho, nodesep=0.4, ranksep=0.7, '
+             '  graph [rankdir=TB, splines=polyline, nodesep=0.55, ranksep=0.95, '
              'fontname="%s", label=""];' % fontname,
-            '  node  [fontname="%s", fontsize=11, penwidth=0.8, margin="0.15,0.08"];' % fontname,
-            '  edge  [fontname="%s", fontsize=9, color="#40403a", penwidth=1.0, arrowsize=0.8];' % fontname]
+             '  node  [fontname="%s", fontsize=11, penwidth=0.8, margin="0.16,0.10"];' % fontname,
+             '  edge  [fontname="%s", fontsize=9, color="#40403a", penwidth=1.0, arrowsize=0.8, '
+             'labeldistance=1.1, decorate=false];' % fontname]
 
     # 分组 cluster（治理图/分层带的语义分区）
     if sections:
@@ -80,7 +81,7 @@ def build_dot(mode, sections, nodes, edges, boundaries, title="", fontname="Noto
         if kind == "feedback":
             attrs.append('constraint=false')
         if lab:
-            attrs.append('xlabel="%s"' % lab.replace('"', '\\"'))
+            attrs.append('label="%s"' % lab.replace('"', '\\"'))
         lines.append(f'  "{s}" -> "{d}" [{", ".join(attrs)}];')
 
     lines.append("}")
@@ -142,3 +143,39 @@ def svg_texts(svg_text):
         if s:
             out.append(s)
     return out
+
+
+def svg_text_overlaps(svg_text, tol=1.0):
+    """对 graphviz 真实输出的 <text> 做包围盒两两求交，返回 (重叠对数, 样例)。
+    这是发布前"文字不得重叠"的硬校验（graphviz 路径专用，不依赖 matplotlib 摘要）。"""
+    import xml.etree.ElementTree as _et
+    try:
+        root = _et.fromstring(svg_text)
+    except _et.ParseError:
+        return (-1, ["SVG 解析失败"])
+    svg_ns = "{http://www.w3.org/2000/svg}"
+    boxes = []
+    for el in root.iter(svg_ns + "text"):
+        try:
+            x = float(el.get("x")); y = float(el.get("y"))
+        except (TypeError, ValueError):
+            continue
+        fs = float((el.get("font-size") or "11"))
+        anchor = el.get("text-anchor") or "middle"
+        content = (el.text or "").strip()
+        if not content:
+            continue
+        cjk = any(ord(c) > 0x2e80 for c in content)
+        w = len(content) * fs * (1.1 if cjk else 0.62)
+        x0 = x - w / 2 if anchor == "middle" else (x - w if anchor == "end" else x)
+        boxes.append((content, (x0, y - fs * 0.85, x0 + w, y + fs * 0.28)))
+    cnt = 0; sample = []
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i][1], boxes[j][1]
+            ix = min(a[2], b[2]) - max(a[0], b[0]); iy = min(a[3], b[3]) - max(a[1], b[1])
+            if ix > tol and iy > tol:
+                cnt += 1
+                if len(sample) < 6:
+                    sample.append(f"「{boxes[i][0][:10]}」×「{boxes[j][0][:10]}」")
+    return cnt, sample

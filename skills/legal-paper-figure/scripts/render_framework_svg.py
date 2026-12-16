@@ -1045,6 +1045,14 @@ def main():
                         "print_size": {"target_width_mm": round(args.print_width_mm, 1),
                                        "note": "graphviz 版式为内容自适应；如需 150mm 单栏，建议精简标签或拆图"},
                     }
+                    # 对 graphviz 真实 SVG 做文字重叠硬校验
+                    n_ov, sample = FRAMEWORK_GV.svg_text_overlaps(svg)
+                    fb = {"text_overlaps": max(0, n_ov), "clean": n_ov == 0,
+                          "overlapping_pairs": sample,
+                          "advice": ([] if n_ov == 0 else
+                                     [f"仍有 {n_ov} 处文字重叠（{('、'.join(sample[:3]))}）："
+                                      "建议缩短标签、增大间距、或用 --auto-split 拆图后复渲染。"])}
+                    manifest["layout_feedback"] = fb
                     (destination / "framework_summary.json").write_text(
                         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                     files = sorted(p.name for p in destination.iterdir())
