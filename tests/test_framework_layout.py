@@ -41,6 +41,11 @@ def test_four_modes_clean():
             fb = m.get("layout_feedback", {})
             assert fb.get("clean"), f"{mode} 布局不干净: {fb.get('advice')}"
             assert m.get("layout_engine") in ("dot", "python", "measured"), f"{mode} 引擎异常"
+            # 连线回归护栏：layered/governance 必须把每条边都画出来（防止"无连线"复发）
+            if mode in ("layered", "governance", "semantic"):
+                n_edges = len(json.loads(Path(str(f)).read_text(encoding="utf-8")).get("edges", []))
+                assert m.get("edges_drawn") == n_edges, \
+                    f"{mode} 连线丢失: drawn={m.get('edges_drawn')} expect={n_edges}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

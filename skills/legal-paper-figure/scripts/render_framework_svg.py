@@ -392,6 +392,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
 
     # 6) 类型化连线：自研正交路由（只用 dot 的节点坐标，边按框锚点走折线，稳定可见）
     edge_texts = []
+    edges_drawn = 0
     sec_rank = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
     used_gap = Counter()
     for s, d, lab, kind in edges:
@@ -424,6 +425,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
                                      linewidth=lw, color=INK, linestyle=ls, zorder=5))
+        edges_drawn += 1
         if lab:
             lx, ly = (points[1][0] + points[2][0]) / 2, points[1][1]
             edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=6,
@@ -437,7 +439,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
             "legend": {"types": types_used, "kinds": kinds_used},
             "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
                       for nid, v in pos.items()},
-            "box_list": box_list}
+            "box_list": box_list, "edges_drawn": edges_drawn}
     return fig, ax, node_texts, edge_texts, meta
 
 
@@ -770,6 +772,7 @@ def main():
                       "text_overrides_applied": summary_fw}
                 if graph_meta:
                     manifest["layout_engine"] = graph_meta.get("engine")
+                    manifest["edges_drawn"] = graph_meta.get("edges_drawn")
                 elif mode in ("swimlane", "quadrant"):
                     manifest["layout_engine"] = "measured"
                 if layout_feedback is not None:
