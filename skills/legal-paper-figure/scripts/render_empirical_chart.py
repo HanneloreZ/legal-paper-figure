@@ -942,7 +942,7 @@ def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors,
                 if total_val > 0:
                     ax.annotate(display(Decimal(str(total_val))), xy=(total_val, ypos),
                                 xytext=(3, 0), textcoords="offset points", ha="left",
-                                va="center", fontsize=9, fontweight="bold", color="#262626")
+                                va="center", fontsize=10, fontweight="bold", color="#262626")
     if args.group_col:
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                   ncol=min(3, len(groups)), handlelength=2.4, fontsize=9, borderaxespad=0)
@@ -1127,7 +1127,7 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                     if total_val > 0:
                         ax.annotate(display(Decimal(str(total_val))), xy=(xpos, total_val),
                                     xytext=(0, 3), textcoords="offset points", ha="center",
-                                    va="bottom", fontsize=9, fontweight="bold", color="#262626")
+                                    va="bottom", fontsize=10, fontweight="bold", color="#262626")
             if args.group_col:
                 if _vertical_unit_title:
                     ax.legend(loc="lower right", bbox_to_anchor=(1.0, 1.015), frameon=False,
