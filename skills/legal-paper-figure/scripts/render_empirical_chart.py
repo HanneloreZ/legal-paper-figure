@@ -933,6 +933,16 @@ def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors,
                                 xy=(rect.get_x() + value, rect.get_y() + rect.get_height() / 2),
                                 xytext=(2, 0), textcoords="offset points",
                                 ha="left", va="center", fontsize=8, color=INK)
+        if chart_kind(args) == "stacked" and not args.percent:
+            # r24 规范统一：横向堆叠条补标每条合计总数（柱尾右标），与纵向 stacked_bar 的
+            # v11 规格1（line 1114：合计顶部加粗标）同源，使横/纵堆叠条均显式给出每行总量。
+            # _snap_xlim_right 已在 --show-values 时把右余量放宽到 1.18，末值右标落脊内、不被裁。
+            for ypos, name in zip(positions, x_labels):
+                total_val = totals.get(name, 0)
+                if total_val > 0:
+                    ax.annotate(display(Decimal(str(total_val))), xy=(total_val, ypos),
+                                xytext=(3, 0), textcoords="offset points", ha="left",
+                                va="center", fontsize=9, fontweight="bold", color="#262626")
     if args.group_col:
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                   ncol=min(3, len(groups)), handlelength=2.4, fontsize=9, borderaxespad=0)
