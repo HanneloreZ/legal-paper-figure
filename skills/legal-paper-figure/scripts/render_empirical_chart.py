@@ -898,6 +898,10 @@ def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors,
     ax.grid(axis="x", color="#E5E5E5", linewidth=0.5, linestyle="-")
     if args.percent:
         ax.set_xlim(right=100)
+    else:
+        _hmax = (max(totals.values(), default=0) if chart_kind(args) == "stacked"
+                 else max(data.values(), default=0))
+        _snap_xlim_right(ax, _hmax)
     if args.show_values:
         span = ax.get_xlim()[1] - ax.get_xlim()[0]
         _stacked = chart_kind(args) == "stacked"
@@ -960,6 +964,22 @@ def _snap_ylim_top(ax, data_max, headroom=1.12):
         if step > 0:
             snapped = math.ceil(raw_top / step) * step
             ax.set_ylim(bottom=0, top=snapped)
+
+
+def _snap_xlim_right(ax, data_max, headroom=1.10):
+    """v14 自我迭代：横向条形值轴（x）上限留白并对齐最右整数刻度，
+    与纵向 _snap_ylim_top 同源规范——消除最长条紧贴右脊、末值标签悬出被裁。
+    仅绝对值口径调用；百分比口径仍固定 right=100。"""
+    if data_max <= 0:
+        return
+    raw_right = data_max * headroom
+    ax.set_xlim(left=0, right=raw_right)
+    ticks = [t for t in ax.get_xticks() if t >= 0]
+    if len(ticks) >= 2:
+        step = ticks[1] - ticks[0]
+        if step > 0:
+            snapped = math.ceil(raw_right / step) * step
+            ax.set_xlim(left=0, right=snapped)
 
 
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
