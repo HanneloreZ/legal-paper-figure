@@ -309,6 +309,40 @@ def draw_quadrant(plt, axes, cells, title):
     return fig, ax, texts, edge_texts
 
 
+def _place_edge_label(ax, pts, label, boxes, renderer, W, H, font_pt=8.6):
+    """把边标签放在线段上、且不与任何节点框/已放标签重叠的候选位。boxes 为数据坐标(x,y,w,h)列表。
+    返回 (x, y, ha)。候选：沿线多分位 × 上下左右偏移，取首个不碰撞点；都不行则用中点。"""
+    import itertools
+    # 折线累计长度取参数 t 的点
+    segs = [(pts[i], pts[i+1]) for i in range(len(pts)-1)]
+    total = sum(((b[0]-a[0])**2+(b[1]-a[1])**2)**0.5 for a, b in segs) or 1.0
+    def point_at(frac):
+        target = total*frac; acc = 0.0
+        for a, b in segs:
+            L=((b[0]-a[0])**2+(b[1]-a[1])**2)**0.5
+            if acc+L >= target:
+                u=(target-acc)/(L or 1e-9); return (a[0]+(b[0]-a[0])*u, a[1]+(b[1]-a[1])*u)
+            acc+=L
+        return pts[-1]
+    w_pt = max(0.3, (len(label)*font_pt*1.36)/FS.FL.PT_PER_IN)
+    h_pt = (font_pt*1.4)/FS.FL.PT_PER_IN
+    placed = []
+    for frac in (0.5, 0.62, 0.38, 0.72, 0.28):
+        bx, by = point_at(frac)
+        for dx, dy, ha in ((0,0.17,"center"),(0,-0.17,"center"),(0.16+w_pt/2,0,"left"),
+                           (-0.16-w_pt/2,0,"right"),(0,0,"center")):
+            x, y = bx+dx, by+dy
+            rect = (x-w_pt/2 if ha=="center" else x, y-h_pt/2, w_pt, h_pt)
+            def hit(o):
+                ox,oy,ow,oh=o; rx,ry,rw,rh=rect
+                ix=max(0,min(ox+ow,rx+rw)-max(ox,rx)); iy=max(0,min(oy+oh,ry+rh)-max(oy,ry)); return ix>0.03 and iy>0.03
+            if any(hit(b) for b in boxes) or any(hit(p) for p in placed):
+                continue
+            placed.append(rect)
+            return x, y, ha
+    return point_at(0.5)[0], point_at(0.5)[1]+0.17, "center"
+
+
 def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
     """layered / governance：dot 算几何（缺 dot 回退），自定义渲染语义形状 + 类型化连线 + 图例。
 
@@ -434,13 +468,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
                                      linewidth=lw, color=INK, linestyle=ls, zorder=5))
         edges_drawn += 1
         if lab:
-            (ax1, ay1), (bx1, by1) = points[1], points[2]
-            if abs(ax1 - bx1) < 0.15:                      # 近似竖直段：标签放线侧
-                lx, ly = ax1 + 0.16, (ay1 + by1) / 2 if ay1 != by1 else (sy + dy) / 2
-                ha = "left"
-            else:                                          # 水平段：标签放上方中点
-                lx, ly = (ax1 + bx1) / 2, (ay1 + by1) / 2 - 0.17
-                ha = "center"
+            lx, ly, ha = _place_edge_label(ax, points, lab, list(pos.values()), None, W, H)
             lx = max(0.25, min(W - 0.25, lx)); ly = max(0.22, min(H - 0.22, ly))
             edge_texts.append(ax.text(lx, ly, lab, ha=ha, va="center", fontsize=8.6, zorder=6,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.8}))
@@ -838,7 +866,7 @@ def main():
                 for t in fig.findobj(Text):
                     t.set_fontsize(max(0.5, t.get_fontsize() * 0.96))
                 fw, fh = fig.get_size_inches()
-                fig.set_size_inches(fw, fh * 1.0, forward=True)  # 宽度锁定，仅再缩字体
+                fig.set_size_inches(fw * 0.96, fh * 0.96, forward=True)  # 画布与字同比缩，避免失配
                 fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             if extra < 1.0:
