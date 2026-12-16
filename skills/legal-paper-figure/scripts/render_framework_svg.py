@@ -4,6 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -799,6 +800,71 @@ def lint_structure(mode, parsed):
     return out
 
 
+def split_parts(parsed, max_nodes=10):
+    """把过密的 layered/governance 结构按分组切成多份子结构（dict，可再 parse）。
+    每份含其分组内的节点 + 两端都在本份内的连线；跨子图的连线收集为文字说明，避免悬空箭头。"""
+    mode, sections, nodes, edges, title, source, description, phases, placement, boundaries = parsed
+    if mode == "quadrant" or len(nodes) <= max_nodes:
+        return [parsed], []
+    sec_list = list(sections)
+    groups = []          # 每份的 section 列表
+    cur, cur_n = [], 0
+    for s in sec_list:
+        cnt = sum(1 for v in nodes.values() if v[0] == s)
+        if cur and cur_n + cnt > max_nodes:
+            groups.append(cur); cur, cur_n = [], 0
+        cur.append(s); cur_n += cnt
+    if cur:
+        groups.append(cur)
+    parts, cross_notes = [], []
+    for gi, secs in enumerate(groups, 1):
+        sset = set(secs)
+        nids = {nid for nid, v in nodes.items() if v[0] in sset}
+        sub_sections = {s: sections[s] for s in secs}
+        sub_nodes = {nid: nodes[nid] for nid in nids}
+        inside, external = [], []
+        for a, b, lab, k in edges:
+            if a in nids and b in nids:
+                inside.append((a, b, lab, k))
+            elif a in nids or b in nids:
+                external.append((a, b, lab, k))
+        for a, b, lab, k in external:
+            cross_notes.append(
+                f"第{gi}部分：「{nodes[a][1]}」—{lab or '关联'}→「{nodes[b][1]}」（跨子图连接）")
+        parts.append((mode, sub_sections, sub_nodes, inside, title,
+                      source, description, phases, placement, boundaries & set(secs)))
+    return parts, cross_notes
+
+
+def _tuple_to_struct(part, i, total):
+    """把拆分出的子结构元组还原成可被 parse 的结构 JSON（layered 用 layers，否则 groups）。"""
+    mode, sections, nodes, edges, title, source, description, phases, placement, boundaries = part
+    key = "layers" if mode == "layered" else "groups"
+    out = {"layout": mode, "title": f"{title}（{i}/{total}）", key: [], "nodes": [], "edges": []}
+    if source:
+        out["source"] = source
+    if description:
+        out["description"] = description
+    for sid, stitle in sections.items():
+        g = {"id": sid, "label": stitle}
+        if sid in set(boundaries):
+            g["boundary"] = True
+        out[key].append(g)
+    for nid, (sec, lbl, ntype, nmeta) in nodes.items():
+        nd = {"id": nid, "label": lbl, "section": sec, "type": ntype}
+        if nmeta.get("lines"):
+            nd["items"] = nmeta["lines"]
+        if nmeta.get("expand"):
+            nd["expand"] = True
+        out["nodes"].append(nd)
+    for a, b, lab, k in edges:
+        e = {"from": a, "to": b, "kind": k}
+        if lab:
+            e["label"] = lab
+        out["edges"].append(e)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", nargs="?", help="框架结构 JSON；使用 --emit-preset 时可省略")
@@ -819,6 +885,10 @@ def main():
                         help="只体检结构质量（类型覆盖/决策分支/平铺/标签长度/关系线型多样性），不渲染")
     parser.add_argument("--renderer", choices=("auto", "graphviz", "matplotlib"), default="auto",
                         help="框架图渲染后端：auto/graphviz 优先用 dot 直接出图（更专业），matplotlib 走旧自绘兜底")
+    parser.add_argument("--auto-split", action="store_true",
+                        help="过密的 layered/governance 自动按分组拆成多张子图 + 跨图连接说明")
+    parser.add_argument("--max-nodes-per-part", dest="max_nodes_per_part", type=int, default=10,
+                        help="自动拆分时每份最多节点数，默认 10")
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti/fangsong/kaiti/auto；数字西文固定 Times New Roman")
@@ -859,6 +929,47 @@ def main():
             return 2
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
+
+    # —— 自动拆分：过密结构切成多张连贯子图，各自渲染 + 跨图连接清单 ——
+    if args.auto_split:
+        try:
+            _, _h, raw = read_data(args.input)
+            parsed0 = parse(raw)
+        except UserError as exc:
+            print(exc.code, str(exc), file=sys.stderr)
+            return 2
+        parts, cross = split_parts(parsed0, args.max_nodes_per_part)
+        if len(parts) <= 1:
+            # 不密，走常规单图渲染
+            pass
+        else:
+            base = local_path(args.out_dir)
+            base.mkdir(parents=True, exist_ok=True)
+            produced = []
+            for i, part in enumerate(parts, 1):
+                struct = _tuple_to_struct(part, i, len(parts))
+                pjson = base / f"子图{i}_结构.json"
+                pjson.write_text(json.dumps(struct, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                sub = base / f"子图{i}"
+                cmd = [sys.executable, str(Path(__file__).resolve()), str(pjson),
+                       "--out-dir", str(sub), "--print-width-mm", str(args.print_width_mm),
+                       "--dpi", str(args.dpi), "--renderer", args.renderer,
+                       "--figure-number", str(args.figure_number or "") if args.figure_number else "1"]
+                cmd = [c for c in cmd if c != ""]
+                rr = subprocess.run(cmd, capture_output=True, text=True, cwd=str(local_path(".")))
+                if rr.returncode == 0 and (sub / "framework.png").exists():
+                    produced.append(f"子图{i}：{ '、'.join(struct.get('groups') and [g['label'] for g in struct['groups']] or []) }")
+                else:
+                    print(f"E_LAYOUT 子图{i} 渲染失败：{(rr.stderr or rr.stdout)[-160:]}", file=sys.stderr)
+                    return 1
+            lines = [f"# 拆分清单 · {parsed0[4]}", "",
+                     f"原结构 {len(parsed0[2])} 节点超过单栏可清晰承载量，已按分组拆为 {len(parts)} 张子图。", "",
+                     "## 子图", ""] + [f"- {p}" for p in produced] + ["", "## 跨子图连接（在各子图边界以文字标注）", ""]
+            lines += [f"- {c}" for c in cross] or ["- 无"]
+            (base / "拆分清单.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            print("OK", "；".join(str((base / f'子图{i}' / 'framework.png').relative_to(local_path('.'))) for i in range(1, len(parts) + 1)),
+                  str((base / "拆分清单.md").relative_to(local_path('.'))))
+            return 0
     if args.emit_preset:
         if not args.out_dir:
             print("E_OPTION  --emit-preset 需要 --out-dir。", file=sys.stderr)

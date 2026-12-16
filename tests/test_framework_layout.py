@@ -67,6 +67,21 @@ def test_four_modes_clean():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+def test_auto_split():
+    import render_framework_svg as RF
+    g = {"layout":"governance","title":"大", "groups":[{"id":f"s{i}","label":f"模块{i}"} for i in range(4)],
+         "nodes":[{"id":f"n{j}","label":f"节点{j}","section":f"s{j//4}","type":"actor"} for j in range(14)],
+         "edges":[{"from":f"n{j}","to":f"n{j+1}","kind":"flow"} for j in range(13)]}
+    parts, cross = RF.split_parts(RF.parse(g), max_nodes=8)
+    assert len(parts) >= 2, "14 节点应被拆分"
+    total_nodes = sum(len(pt[2]) for pt in parts)
+    assert total_nodes >= 14, "拆分不应丢节点"
+    # 每份可独立再 parse 成合法结构
+    for pt in parts:
+        st = RF._tuple_to_struct(pt, 1, len(parts))
+        RF.parse(st)  # 不抛异常即结构合法
+
+
 def test_no_dot_fallback_no_overlap():
     """强制走纯 Python 回退，仍应无框重叠。"""
     d = json.loads((SAMPLES["governance"]).read_text(encoding="utf-8"))
@@ -98,5 +113,5 @@ def test_lint_guidance():
 
 
 if __name__ == "__main__":
-    test_four_modes_clean(); test_no_dot_fallback_no_overlap(); test_lint_guidance()
+    test_four_modes_clean(); test_auto_split(); test_no_dot_fallback_no_overlap(); test_lint_guidance()
     print("framework layout tests PASS  (dot available:", FL.has_dot(), ")")
