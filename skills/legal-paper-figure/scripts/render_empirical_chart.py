@@ -909,7 +909,9 @@ def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors,
     else:
         _hmax = (max(totals.values(), default=0) if chart_kind(args) == "stacked"
                  else max(data.values(), default=0))
-        _snap_xlim_right(ax, _hmax)
+        # r23 规范统一：横向 --show-values 时放宽 x 上限余量，为最长条外侧末值右标让位，
+        # 与纵向 show_values 分支（headroom 1.08→1.14，line1132）同源，消除末值标签贴右脊被裁。
+        _snap_xlim_right(ax, _hmax, headroom=1.18 if args.show_values else 1.10)
     if args.show_values:
         span = ax.get_xlim()[1] - ax.get_xlim()[0]
         _stacked = chart_kind(args) == "stacked"
