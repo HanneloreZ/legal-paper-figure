@@ -89,6 +89,7 @@ PRESETS = {
 from validate_and_mask import UserError, local_path, read_data, run_logged
 import framework_layout as FL
 import framework_style as FS
+from matplotlib import patheffects as _PE
 
 
 def items(raw, key, limit, fields, required=True, optional_extra=None):
@@ -406,10 +407,9 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
                                    edgecolor="#8c8c8c" if dashed else "#d8d6cd",
                                    linewidth=0.9 if dashed else 0.6,
                                    linestyle=(0, (4, 2.4)) if dashed else "solid"))
-            ax.text(x0 + 0.09, y0 + 0.13, stitle, ha="left", va="top", fontsize=8.4,
-                    color="#4a4a4a", fontweight="bold", zorder=7,
-                    bbox={"facecolor": "#f4f3ef" if not dashed else "#fbfbfa",
-                          "edgecolor": "none", "pad": 1.4})
+            _st = ax.text(x0 + 0.09, y0 + 0.13, stitle, ha="left", va="top", fontsize=8.4,
+                          color="#4a4a4a", fontweight="bold", zorder=7)
+            _st.set_path_effects([_PE.withStroke(linewidth=2.6, foreground="#f4f3ef" if not dashed else "#fbfbfa")])
 
     # 5) 语义形状节点 + 文字（主标签加粗，子条目小字）
     node_texts = []
@@ -448,7 +448,9 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
             tp = (dx + dw / 2, dy)
             i = gap_seq[(rs, rd)]; gap_seq[(rs, rd)] += 1
             span = max(dy - (sy + sh), 0.2)
-            midy = (sy + sh) + span * ((i + 1) / (gap_total[(rs, rd)] + 1))
+            frac = 0.5 + (i - (gap_total[(rs, rd)] - 1) / 2) * 0.11
+            frac = min(0.72, max(0.28, frac))
+            midy = (sy + sh) + span * frac
             points = [sp, (sp[0], midy), (tp[0], midy), tp]
         elif rd < rs:                     # 回流/逆向：走右侧通道
             sp = (sx + sw, sy + sh / 2)
@@ -470,8 +472,9 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         if lab:
             lx, ly, ha = _place_edge_label(ax, points, lab, list(pos.values()), None, W, H)
             lx = max(0.25, min(W - 0.25, lx)); ly = max(0.22, min(H - 0.22, ly))
-            edge_texts.append(ax.text(lx, ly, lab, ha=ha, va="center", fontsize=8.6, zorder=6,
-                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.8}))
+            _t = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=8.6, zorder=6)
+            _t.set_path_effects([_PE.withStroke(linewidth=2.6, foreground="white")])
+            edge_texts.append(_t)
 
     # 7) 图例
     if legend_w:
@@ -680,8 +683,9 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9, color=INK,
                                      linewidth=lw, linestyle=ls, zorder=2))
         if lab:
-            edge_texts.append(ax.text(lab_x, lab_y, lab, ha="left", va="center", fontsize=7.6, zorder=6,
-                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
+            _t = ax.text(lab_x, lab_y, lab, ha="left", va="center", fontsize=7.8, zorder=6)
+            _t.set_path_effects([_PE.withStroke(linewidth=2.4, foreground="white")])
+            edge_texts.append(_t)
     if legend_w:
         FS.draw_legend(ax, legend_types, legend_kinds, W - legend_w - 0.15, 0.2)
     return fig, ax, texts, edge_texts

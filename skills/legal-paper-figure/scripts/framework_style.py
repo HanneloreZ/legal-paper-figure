@@ -181,20 +181,22 @@ def draw_legend(ax, node_types_used, edge_kinds_used, x, y, w=2.15):
     ax.add_patch(Rectangle((x, y), w, box_h, facecolor="#fbfbfa", edgecolor="#d8d6cd",
                            linewidth=0.7, zorder=8))
     ax.text(x + 0.12, y + 0.17, "图 例", fontsize=8.8, fontweight="bold", va="center", zorder=9)
-    sym_cx, txt_x = x + 0.34, x + 0.68
+    sym_cx, txt_x = x + 0.40, x + 0.74
     yy = y + pad_top + row / 2
     for t in node_types_used:
         cn, shape, fc, base_ls = NODE_TYPES[t]
-        sw, sh = 0.36, 0.15
+        sw, sh = 0.40, 0.16
         SHAPES[shape](ax, sym_cx - sw / 2, yy - sh / 2, sw, sh, fc, INK,
                       "dashed" if base_ls == "dashed" else "solid", 0.9, 9)
         ax.text(txt_x, yy, cn, fontsize=8.0, va="center", ha="left", zorder=9)
         yy += row
     for k in edge_kinds_used:
         cn, ls, lw, arrow = EDGE_KINDS[k]
-        ax.add_patch(FancyArrowPatch(path=Path([(sym_cx - 0.18, yy), (sym_cx + 0.18, yy)],
+        # 留足两端空间，避免箭头被裁；空心箭(supervise)单独保证圆头可见
+        ax.add_patch(FancyArrowPatch(path=Path([(sym_cx - 0.26, yy), (sym_cx + 0.22, yy)],
                                                [Path.MOVETO, Path.LINETO]),
-                                     arrowstyle=arrow, mutation_scale=8, color=INK,
-                                     linewidth=lw, linestyle=ls, zorder=9))
+                                     arrowstyle=arrow, mutation_scale=11, color=INK,
+                                     linewidth=lw, linestyle=ls, zorder=9,
+                                     shrinkA=0, shrinkB=0))
         ax.text(txt_x, yy, cn, fontsize=8.0, va="center", ha="left", zorder=9)
         yy += row
