@@ -435,7 +435,6 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     edges_drawn = 0
     rail_idx = 0
     placed_labels = []
-    _dbg_edges = []
     pending_labels = []         # 两遍式：先画边、再统一放标签
     drawn_verticals = []        # 已画竖段 (x,y0,y1)，供去冲突
     all_verticals = []          # [(x, ymin, ymax, edge_id)] 全图竖直段（标签避让）
@@ -553,7 +552,6 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         ax.add_patch(arr)
         edges_drawn += 1
         edge_polys[tuple(tuple(p) for p in pts)] = pts
-        _dbg_edges.append((eid, kind, list(pts)))
         # 收集竖直段（|x1-x2|<0.6 且 |y2-y1|>1.0），供两遍式标签避让
         for i in range(len(pts) - 1):
             (x1, y1), (x2, y2) = pts[i], pts[i + 1]
