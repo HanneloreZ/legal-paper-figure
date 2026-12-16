@@ -453,7 +453,8 @@ def build_render(payload):
                 "--dpi", str(payload.get("dpi") or 300),
                 "--font-scale", str(payload.get("fs") or 1.0),
                 "--cjk-style", payload.get("cjk") or "songti",
-                "--svg-text-mode", "none", "--min-font-pt", "9"]
+                "--svg-text-mode", "none", "--min-font-pt", "9",
+                "--renderer", "matplotlib"]   # 工作台需可单击改字(tN)与即时复渲染，走自绘路径
         if payload.get("fig"):
             cmd += ["--figure-number", str(payload["fig"])]
         return cmd, out_dir, True, None

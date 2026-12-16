@@ -89,7 +89,14 @@ PRESETS = {
 from validate_and_mask import UserError, local_path, read_data, run_logged
 import framework_layout as FL
 import framework_style as FS
+import framework_gv as FRAMEWORK_GV
 from matplotlib import patheffects as _PE
+
+
+def _gv_font_for(cjk_style):
+    """graphviz 用系统字体名；按风格给 CJK 字体候选，取第一个 dot 能识别的常见名。"""
+    return {"songti": "Songti SC", "fangsong": "STFangsong", "kaiti": "Kaiti SC"}.get(
+        cjk_style, "Noto Sans CJK SC")
 
 
 def items(raw, key, limit, fields, required=True, optional_extra=None):
@@ -485,6 +492,11 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
             if abs(p[0] - clean[-1][0]) > 1e-4 or abs(p[1] - clean[-1][1]) > 1e-4:
                 clean.append(p)
         pts = clean
+        # 退化短线过滤：总长过短的边不画（防"非流程箭头"），但计入 edges_drawn 需与边数一致故仍画最简直线
+        _plen = sum(((pts[i+1][0]-pts[i][0])**2+(pts[i+1][1]-pts[i][1])**2)**0.5 for i in range(len(pts)-1))
+        if _plen < 0.05:
+            pts = [(pos[s][0]+pos[s][2]/2, pos[s][1]+pos[s][3]),
+                   (pos[d][0]+pos[d][2]/2, pos[d][1])]
         edge_polys[(s, d)] = pts
         shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
@@ -805,6 +817,8 @@ def main():
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--lint", action="store_true",
                         help="只体检结构质量（类型覆盖/决策分支/平铺/标签长度/关系线型多样性），不渲染")
+    parser.add_argument("--renderer", choices=("auto", "graphviz", "matplotlib"), default="auto",
+                        help="框架图渲染后端：auto/graphviz 优先用 dot 直接出图（更专业），matplotlib 走旧自绘兜底")
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti/fangsong/kaiti/auto；数字西文固定 Times New Roman")
@@ -865,6 +879,69 @@ def main():
         checked([], actual_template="framework_" + mode)
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
+
+        # —— 主路径：layered/governance 交由 graphviz 直接渲染（布局/绕线/分组由成熟引擎负责）——
+        want_gv = (mode in ("layered", "governance")
+                   and getattr(args, "renderer", "auto") != "matplotlib"
+                   and FL.has_dot())
+        if want_gv:
+            gv_nodes = nodes
+            gv_edges = edges
+            if args.text_overrides:
+                try:
+                    ov = json.loads(Path(args.text_overrides).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    ov = {}
+                if ov:
+                    def _ov(text):
+                        return ov.get(text, text)
+                    gv_nodes = {nid: (sec, _ov(lbl), t,
+                                      {"lines": [_ov(x) for x in m["lines"]], "expand": m["expand"]})
+                                for nid, (sec, lbl, t, m) in nodes.items()}
+                    gv_edges = [(s, d, _ov(lab), k) for s, d, lab, k in edges]
+            fontname = _gv_font_for(args.cjk_style)
+            dot_src = FRAMEWORK_GV.build_dot(mode, sections, gv_nodes, gv_edges, boundaries, title, fontname)
+            with output_directory(args.out_dir, checked) as destination:
+                res = FRAMEWORK_GV.render(dot_src, destination, "framework", dpi=args.dpi, timeout=20)
+                if res.get("ok"):
+                    svg = FRAMEWORK_GV.postprocess_svg(res["svg"].read_text(encoding="utf-8"), fontname)
+                    res["svg"].write_text(svg, encoding="utf-8")
+                    if not args.svg_only and res.get("png") is None:
+                        raise UserError("E_LAYOUT", "graphviz PNG 渲染失败：" + res.get("png_err", ""))
+                    texts = FRAMEWORK_GV.svg_texts(svg)
+                    (destination / "framework.gv").write_text(dot_src, encoding="utf-8")
+                    (destination / "text_audit.json").write_text(json.dumps(
+                        {"source": "graphviz_svg", "all_text": texts,
+                         "note": "graphviz 直接渲染，文字为 SVG <text>，可在 Illustrator 编辑"},
+                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
+                    if mode == "layered":
+                        description = description or "本图按所列层次展示审查节点及其适用顺序。"
+                    else:
+                        description = description or "本图按分组展示主体/机制及其关系。"
+                    (destination / "caption.md").write_text(
+                        f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
+                    manifest = {
+                        "chart_type": "framework_" + mode, "title": title, "source": source,
+                        "figure_number": args.figure_number, "layout_engine": "graphviz",
+                        "renderer": "graphviz", "nodes": len(nodes), "edges": len(edges),
+                        "fonts": {"chinese": fontname, "latin": "Times New Roman", "via": "graphviz"},
+                        "description": description, "boundaries": sorted(boundaries),
+                        "relations": [{"from": a, "to": b,
+                                       **({"label": l} if l else {}), **({"kind": k} if k != "flow" else {})}
+                                      for a, b, l, k in edges],
+                        "text_status": "待补依据" if source == "【待补依据】" else "待人工复核",
+                        "print_size": {"target_width_mm": round(args.print_width_mm, 1),
+                                       "note": "graphviz 版式为内容自适应；如需 150mm 单栏，建议精简标签或拆图"},
+                    }
+                    (destination / "framework_summary.json").write_text(
+                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    files = sorted(p.name for p in destination.iterdir())
+                    relative = local_path(args.out_dir).relative_to(Path.cwd().resolve())
+                    return [(relative / f).as_posix() for f in files]
+                # graphviz 失败 → 记录原因，落到 matplotlib 兜底
+                args._gv_error = res.get("error", "graphviz 渲染失败")
+
         plt = plotting(args.svg_text_mode)
         set_wrap_metrics(mode, len(phases) if phases else 3, args.print_width_mm, args.font_scale)
         quadrant_payload = None

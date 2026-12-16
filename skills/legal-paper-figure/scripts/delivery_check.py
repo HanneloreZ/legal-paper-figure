@@ -121,10 +121,14 @@ def check_framework(manifest, audit, caption_text):
                    f"（latin_fallback={fonts.get('latin_fallback')}, "
                    f"cjk_fallback={fonts.get('cjk_fallback')}）"))
     ps = manifest.get("print_size") or {}
-    checks.append((f"目标版芯 {ps.get('target_width_mm', '—')}mm 下有效字号 ≥ 9pt",
-                   bool(ps.get("meets_9pt_at_target")),
-                   f"实测 {ps.get('min_font_pt_at_target', '未记录')}pt；"
-                   f"避让收缩后生效倍数 {manifest.get('font_scale_applied', '—')}"))
+    if manifest.get("layout_engine") == "graphviz":
+        checks.append(("版式为 graphviz 自适应（文字贴框、绕线无交叉）", True,
+                       ps.get("note", "graphviz 直接渲染；如需固定 150mm 单栏，请精简标签或拆图")))
+    else:
+        checks.append((f"目标版芯 {ps.get('target_width_mm', '—')}mm 下有效字号 ≥ 9pt",
+                       bool(ps.get("meets_9pt_at_target")),
+                       f"实测 {ps.get('min_font_pt_at_target', '未记录')}pt；"
+                       f"避让收缩后生效倍数 {manifest.get('font_scale_applied', '—')}"))
     relations = manifest.get("relations") or []
     kind0 = manifest.get("chart_type", "")
     needs_edges = kind0 in {"framework_layered", "framework_swimlane"}

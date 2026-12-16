@@ -15,10 +15,12 @@ SAMPLES = {
     "quadrant_matrix": REPO / "examples" / "sample_quadrant_matrix.json",
 }
 
-def _render(struct_file, out):
-    return subprocess.run([sys.executable, str(SCRIPTS / "render_framework_svg.py"),
-                           str(struct_file), "--out-dir", str(out), "--print-width-mm", "150"],
-                          capture_output=True, text=True, cwd=str(REPO))
+def _render(struct_file, out, renderer=None):
+    cmd = [sys.executable, str(SCRIPTS / "render_framework_svg.py"),
+           str(struct_file), "--out-dir", str(out), "--print-width-mm", "150"]
+    if renderer:
+        cmd += ["--renderer", renderer]
+    return subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
 
 def test_four_modes_clean():
     quad = {"layout": "quadrant", "title": "矩阵",
@@ -30,24 +32,34 @@ def test_four_modes_clean():
                       {"id": "q4", "label": "低·高", "items": ["戊很长很长很长很长", "己"]}],
             "source": "作者绘制"}
     tmp = REPO / ".fw_test_tmp"; shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir()
+    gv_mode = {"layered", "governance", "semantic", "clean_gov"}
     try:
         qp = tmp / "quad.json"; qp.write_text(json.dumps(quad, ensure_ascii=False), encoding="utf-8")
         cases = dict(SAMPLES); cases["quadrant"] = qp
         for mode, f in cases.items():
+            # graphviz 主路径（layered/governance）：引擎应为 graphviz、出 PNG、关系完整
+            if mode in gv_mode:
+                outg = tmp / (mode + "_gv")
+                rg = _render(f, outg)
+                assert rg.returncode == 0, f"{mode}(graphviz) 失败: {(rg.stderr or rg.stdout)[-160:]}"
+                assert (outg / "framework.png").exists(), f"{mode}(graphviz) 无 PNG"
+                mg = json.loads((outg / "framework_summary.json").read_text(encoding="utf-8"))
+                n_edges = len(json.loads(Path(str(f)).read_text(encoding="utf-8")).get("edges", []))
+                if FL.has_dot():
+                    assert mg.get("layout_engine") == "graphviz", f"{mode} 未走 graphviz: {mg.get('layout_engine')}"
+                    assert len(mg.get("relations", [])) == n_edges, f"{mode} graphviz 关系不全"
+            # matplotlib 兜底路径：布局干净/文字不重叠/连线数契约
             out = tmp / mode
-            r = _render(f, out)
-            assert r.returncode == 0, f"{mode} 渲染失败: {(r.stderr or r.stdout)[-160:]}"
-            assert (out / "framework.png").exists(), f"{mode} 无 PNG"
+            r = _render(f, out, renderer="matplotlib")
+            assert r.returncode == 0, f"{mode}(mpl) 失败: {(r.stderr or r.stdout)[-160:]}"
+            assert (out / "framework.png").exists(), f"{mode}(mpl) 无 PNG"
             m = json.loads((out / "framework_summary.json").read_text(encoding="utf-8"))
             fb = m.get("layout_feedback", {})
             assert m.get("layout_engine") in ("dot", "python", "measured"), f"{mode} 引擎异常"
-            # 契约：要么干净，要么必须给出拆分/精简提示——杜绝"静默画一张乱图"。
             advices = " ".join(fb.get("advice", []))
             assert fb.get("clean") or ("拆" in advices or "精简" in advices), \
                 f"{mode} 既不干净也未给出改进建议: {fb.get('advice')}"
-            # 节点文字本身仍不得互相重叠（密集图允许连线交叉并提示拆分，但文字不得糊在一起）
             assert fb.get("text_overlaps", 0) == 0, f"{mode} 文字重叠: {fb.get('advice')}"
-            # 连线回归护栏：layered/governance 必须把每条边都画出来
             if mode in ("layered", "governance", "semantic"):
                 n_edges = len(json.loads(Path(str(f)).read_text(encoding="utf-8")).get("edges", []))
                 assert m.get("edges_drawn") == n_edges, \

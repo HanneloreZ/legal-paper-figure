@@ -61,7 +61,7 @@ def node_size_in(label, font_pt=9.5, max_w_pt=72.0, pad_x=10.0, pad_y=8.0, line_
 def _dot_source(nodes, edges, ranks=None, rankdir="TB", sep="0.5", nodesep="0.16", ranksep="0.45"):
     """nodes: [(id,label,w_in,h_in)]; edges: [(src,dst)]; ranks: {id:rank层号} 或 None。"""
     L = ["digraph G {",
-         f'  graph[rankdir={rankdir}, splines=ortho, nodesep={nodesep}, ranksep={ranksep}, sep="{sep}"];',
+         f'  graph[rankdir={rankdir}, splines=polyline, nodesep={nodesep}, ranksep={ranksep}, sep="{sep}"];',
          "  node[shape=box, label=\"\"];"]
     for nid, _lab, w, h in nodes:
         L.append(f'  "{nid}"[width={w:.3f}, height={h:.3f}];')
