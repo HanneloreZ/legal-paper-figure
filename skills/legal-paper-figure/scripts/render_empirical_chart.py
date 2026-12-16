@@ -1115,7 +1115,7 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                               ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
                               borderaxespad=0)
-        if not args.percent and chart in {"stacked_bar", "grouped_bar", "trend_line"}:
+        if not args.percent and chart in {"stacked_bar", "grouped_bar", "trend_line", "box_plot"}:
             # v11 规格1：纵轴上限对齐最顶刻度（消除悬空短棍），替代旧的 get_ylim()*1.06
             if chart == "stacked_bar":
                 _dmax = max(floor, default=0)
@@ -1123,6 +1123,14 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
             elif chart == "grouped_bar":
                 _dmax = max((v for v in data.values()), default=0)
                 _hr = 1.14 if args.show_values else 1.08
+            elif chart == "box_plot":
+                # r19 规范统一：箱线图同样复用 _snap_ylim_top，消除最高须/离群点上方的自动悬空余量，
+                # 与趋势/堆叠/分组柱及 small_multiples 同源。取每箱 max(whishi, 高离群点) 的最大值。
+                _dmax = max(
+                    (max([item["whishi"]] + list(item.get("fliers") or [])) for item in data),
+                    default=0,
+                )
+                _hr = 1.08
             else:  # trend_line
                 _dmax = max((v for v in data.values()), default=0)
                 _hr = 1.18 if args.show_values else 1.10
