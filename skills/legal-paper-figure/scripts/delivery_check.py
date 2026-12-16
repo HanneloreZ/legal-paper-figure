@@ -157,6 +157,14 @@ def check_framework(manifest, audit, caption_text):
     if manifest.get("boundaries"):
         checks.append(("域外主体已用虚线框标注", True,
                        f"虚线域分区：{'、'.join(manifest['boundaries'])}"))
+    fb = manifest.get("layout_feedback")
+    if fb:
+        engine = manifest.get("layout_engine", "—")
+        clean = bool(fb.get("clean"))
+        detail = (f"布局引擎 {engine}；框重叠 {fb.get('box_overlaps', 0)}、文字出框 {fb.get('text_overflow', 0)}、"
+                  f"文字重叠 {fb.get('text_overlaps', 0)}"
+                  + ("；" + " ".join(fb.get("advice", [])) if fb.get("advice") else ""))
+        checks.append(("图面无重叠/穿框", clean, detail))
     return checks
 
 

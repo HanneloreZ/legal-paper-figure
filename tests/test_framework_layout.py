@@ -1,0 +1,62 @@
+"""框架图布局回归：四种模式应无重叠/穿框，dot 可用则用 dot，缺 dot 走纯 Python 回退。"""
+import json, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+REPO = Path(__file__).resolve().parents[1]
+SCRIPTS = REPO / "skills" / "legal-paper-figure" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import framework_layout as FL
+
+SAMPLES = {
+    "layered": REPO / "examples" / "sample_review_framework.json",
+    "swimlane": REPO / "examples" / "sample_governance_swimlane.json",
+    "governance": REPO / "examples" / "sample_governance_complex.json",
+}
+
+def _render(struct_file, out):
+    return subprocess.run([sys.executable, str(SCRIPTS / "render_framework_svg.py"),
+                           str(struct_file), "--out-dir", str(out), "--print-width-mm", "150"],
+                          capture_output=True, text=True, cwd=str(REPO))
+
+def test_four_modes_clean():
+    quad = {"layout": "quadrant", "title": "矩阵",
+            "axes": {"x": {"label": "横", "low": "低", "high": "高"},
+                     "y": {"label": "纵", "low": "低", "high": "高"}},
+            "cells": [{"id": "q1", "label": "高·低", "items": ["条目甲内容较长需要折行处理", "乙"]},
+                      {"id": "q2", "label": "高·高", "items": ["丙"]},
+                      {"id": "q3", "label": "低·低", "items": ["丁"]},
+                      {"id": "q4", "label": "低·高", "items": ["戊很长很长很长很长", "己"]}],
+            "source": "作者绘制"}
+    tmp = REPO / ".fw_test_tmp"; shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir()
+    try:
+        qp = tmp / "quad.json"; qp.write_text(json.dumps(quad, ensure_ascii=False), encoding="utf-8")
+        cases = dict(SAMPLES); cases["quadrant"] = qp
+        for mode, f in cases.items():
+            out = tmp / mode
+            r = _render(f, out)
+            assert r.returncode == 0, f"{mode} 渲染失败: {(r.stderr or r.stdout)[-160:]}"
+            assert (out / "framework.png").exists(), f"{mode} 无 PNG"
+            m = json.loads((out / "framework_summary.json").read_text(encoding="utf-8"))
+            fb = m.get("layout_feedback", {})
+            assert fb.get("clean"), f"{mode} 布局不干净: {fb.get('advice')}"
+            assert m.get("layout_engine") in ("dot", "python", "measured"), f"{mode} 引擎异常"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def test_no_dot_fallback_no_overlap():
+    """强制走纯 Python 回退，仍应无框重叠。"""
+    d = json.loads((SAMPLES["governance"]).read_text(encoding="utf-8"))
+    nodes = []
+    for n in d["nodes"]:
+        w, h, _ = FL.node_size_in(n["label"]); nodes.append((n["id"], n["label"], w, h))
+    edges = [(e["from"], e["to"]) for e in d["edges"]]
+    lay = FL.fallback_layered(nodes, edges)
+    ps = list(lay["pos"].values())
+    def ovl(a, b):
+        ix = max(0, min(a[0]+a[2], b[0]+b[2]) - max(a[0], b[0]))
+        iy = max(0, min(a[1]+a[3], b[1]+b[3]) - max(a[1], b[1]))
+        return ix*iy
+    assert all(ovl(ps[i], ps[j]) == 0 for i in range(len(ps)) for j in range(i+1, len(ps))), "回退布局有框重叠"
+
+if __name__ == "__main__":
+    test_four_modes_clean(); test_no_dot_fallback_no_overlap()
+    print("framework layout tests PASS  (dot available:", FL.has_dot(), ")")

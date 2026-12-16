@@ -1,0 +1,118 @@
+{
+  "layout": "governance",
+  "title": "浦东新区特殊立法权运行框架",
+  "groups": [
+    {
+      "id": "auth",
+      "label": "中央与市级授权"
+    },
+    {
+      "id": "pd",
+      "label": "浦东立法与行政主体"
+    },
+    {
+      "id": "forms",
+      "label": "立法与变通形式"
+    },
+    {
+      "id": "ctrl",
+      "label": "监督备案"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "npc",
+      "label": "全国人大授权创设管理措施决定",
+      "section": "auth"
+    },
+    {
+      "id": "sc",
+      "label": "上海市人大及其常委会",
+      "section": "auth"
+    },
+    {
+      "id": "pdpc",
+      "label": "浦东新区人民代表大会",
+      "section": "pd"
+    },
+    {
+      "id": "pdpcc",
+      "label": "浦东新区人大常委会",
+      "section": "pd"
+    },
+    {
+      "id": "pdgov",
+      "label": "浦东新区人民政府",
+      "section": "pd"
+    },
+    {
+      "id": "tgsx",
+      "label": "经济特区法规变通规定",
+      "section": "forms"
+    },
+    {
+      "id": "glcs",
+      "label": "管理措施与规范性文件",
+      "section": "forms"
+    },
+    {
+      "id": "ba",
+      "label": "报上海市人大常委会备案审查",
+      "section": "ctrl"
+    }
+  ],
+  "edges": [
+    {
+      "from": "npc",
+      "to": "pdpc",
+      "label": "授权"
+    },
+    {
+      "from": "sc",
+      "to": "pdpcc",
+      "label": "指导"
+    },
+    {
+      "from": "npc",
+      "to": "pdgov",
+      "label": "创设"
+    },
+    {
+      "from": "sc",
+      "to": "pdgov",
+      "label": "衔接"
+    },
+    {
+      "from": "pdpc",
+      "to": "tgsx",
+      "label": "制定"
+    },
+    {
+      "from": "pdpcc",
+      "to": "tgsx",
+      "label": "制定"
+    },
+    {
+      "from": "pdgov",
+      "to": "glcs",
+      "label": "制定"
+    },
+    {
+      "from": "tgsx",
+      "to": "ba",
+      "label": "备案"
+    },
+    {
+      "from": "glcs",
+      "to": "ba",
+      "label": "报备"
+    },
+    {
+      "from": "pdpcc",
+      "to": "pdpc",
+      "label": "提请"
+    }
+  ],
+  "source": "作者依据《授权决定》绘制",
+  "description": "本图展示浦东新区特殊立法权限的来源、主体、形式与监督关系。"
+}
