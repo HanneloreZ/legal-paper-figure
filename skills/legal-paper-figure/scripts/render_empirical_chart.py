@@ -38,8 +38,8 @@ _NOTO_SERIF = tuple(f"Noto Serif CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"
 _NOTO_SANS = tuple(f"Noto Sans CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"))
 _CJK_LAST_RESORT = ("WenQuanYi Zen Hei", "WenQuanYi Micro Hei")
 CJK_STYLE_PRESETS = {
-    "auto": ("Songti SC", "SimSun", "NSimSun", "STSong") + _NOTO_SERIF + ("PingFang SC", "Microsoft YaHei") + _NOTO_SANS + _CJK_LAST_RESORT,
-    "songti": ("Songti SC", "SimSun", "NSimSun", "STSong") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
+    "auto": ("SimSun", "NSimSun", "STSong") + _NOTO_SERIF + ("Songti SC", "PingFang SC", "Microsoft YaHei") + _NOTO_SANS + _CJK_LAST_RESORT,
+    "songti": ("SimSun", "NSimSun", "STSong") + _NOTO_SERIF + ("Songti SC",) + _NOTO_SANS + _CJK_LAST_RESORT,
     "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
     "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
 }
@@ -97,12 +97,30 @@ def fonts(fig, plt, fallback, cjk_style="auto"):
     from matplotlib.ft2font import FT2Font
     from matplotlib.text import Text
 
+    # macOS 的 Songti.ttc 在 FT2Font 下默认命中的是 Black 粗体面，会让
+    # "表头粗、正文细" 的字重阶梯塌掉。两遍探测：先跳过 style_name 含
+    # heavy/black/extrabold/bold 的粗体面，优先取真常规体；仅当极简环境
+    # 里候选链全是粗体或无其它中文字体时，才回退到原始顺序首个可用字体。
+    _HEAVY_TAGS = ("black", "heavy", "extrabold", "bold")
+
     def find(names):
+        available = []
         for name in names:
             try:
                 path = font_manager.findfont(name, fallback_to_default=False)
             except ValueError:
                 continue
+            available.append((name, path))
+        for name, path in available:
+            try:
+                ft = FT2Font(path)
+            except Exception:
+                continue
+            if any(tag in (getattr(ft, "style_name", "") or "").lower() for tag in _HEAVY_TAGS):
+                continue
+            return name, ft
+        if available:
+            name, path = available[0]
             return name, FT2Font(path)
         return None, None
 
@@ -133,7 +151,8 @@ def fonts(fig, plt, fallback, cjk_style="auto"):
         "Sans" in chinese_name or "WenQuanYi" in chinese_name
         or chinese_name.rsplit(" ", 1)[-1] in {"TC", "HK", "JP", "KR"})
     return {"latin": latin_name, "chinese": chinese_name, "latin_fallback": latin_name != "Times New Roman",
-            "cjk_style_fell_back": style_fell_back, "cjk_fallback": cjk_fallback}
+            "cjk_style_fell_back": style_fell_back, "cjk_fallback": cjk_fallback,
+            "chinese_style_name": (getattr(chinese, "style_name", "") if chinese is not None else "") or ""}
 
 
 def plotting(svg_text_mode="none"):
@@ -704,10 +723,10 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     ax.set(xlim=(0, ncols), ylim=(nrows, 0))
     ax.axis("off")
     # —— 标准中文学术期刊三线表：去单元格灰底与竖线，仅主横线 ——
-    ax.plot([0, ncols], [0, 0], color="#1F1F1F", linewidth=1.5, clip_on=False, zorder=2)          # 顶线
-    ax.plot([0, ncols], [1, 1], color="#1F1F1F", linewidth=0.75, clip_on=False, zorder=2)         # 栏目底线
-    ax.plot([0, ncols], [nrows - 1, nrows - 1], color="#999999", linewidth=0.45, clip_on=False, zorder=2)  # 合计行上细线
-    ax.plot([0, ncols], [nrows, nrows], color="#1F1F1F", linewidth=1.5, clip_on=False, zorder=2)  # 底线
+    ax.plot([0, ncols], [0, 0], color="#1F1F1F", linewidth=1.25, clip_on=False, zorder=2)          # 顶线
+    ax.plot([0, ncols], [1, 1], color="#1F1F1F", linewidth=0.65, clip_on=False, zorder=2)         # 栏目底线
+    ax.plot([0, ncols], [nrows - 1, nrows - 1], color="#8C8C8C", linewidth=0.45, clip_on=False, zorder=2)  # 合计行上细线
+    ax.plot([0, ncols], [nrows, nrows], color="#1F1F1F", linewidth=1.25, clip_on=False, zorder=2)  # 底线
     headers = [hdr0] + [str(g) for g in groups] + ["合计"]
     for col, text in enumerate(headers):
         if col == 0:
@@ -724,10 +743,11 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     last = len(x_labels) + 1
     ax.text(edges[0] + pad, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold")
     for col, group in enumerate(groups, start=1):
-        ax.text(edges[col + 1] - pad, last + 0.5, f"{col_total[group]:,}", ha="right", va="center", fontsize=9)
+        ax.text(edges[col + 1] - pad, last + 0.5, f"{col_total[group]:,}", ha="right", va="center",
+                fontsize=9, fontweight="bold")
     ax.text(edges[ncols] - pad, last + 0.5, f"{summary['n']:,}", ha="right", va="center",
             fontsize=9, fontweight="bold")
-    ax.set_title(f"单位：{unit}", loc="left", fontsize=9, pad=10)
+    ax.set_title(f"单位：{unit}", loc="right", fontsize=9, fontweight="normal", color="#4A4A4A", pad=6)
 
 
 def draw_small_multiples(plt, args, summary, x_labels, groups, data, title, unit):
@@ -1213,7 +1233,7 @@ def main():
         plt = plotting(args.svg_text_mode)
         if args.chart_type == "table":
             _w = (args.print_width_mm or 150.0) / 25.4
-            size = (_w, max(2.0, 0.30 * (len(labels) + 2) + 0.7))
+            size = (_w, max(1.15, 0.255 * (len(labels) + 2) + 0.32))
             fig, ax = plt.subplots(figsize=size, layout="constrained")
             draw_table(ax, args, summary, labels, groups, unit)
         elif args.small_multiples and args.chart_type in {"trend_line", "grouped_bar"}:

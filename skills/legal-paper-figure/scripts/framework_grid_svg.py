@@ -51,18 +51,48 @@ class _Measurer:
         try:
             from matplotlib import font_manager as fm
             from matplotlib.ft2font import FT2Font
-            names = CJK_STYLE_PRESETS.get(cjk_style) or CJK_STYLE_PRESETS["auto"]
-            for n in list(names) + ["serif", "sans-serif"]:
+            _probe = "全"  # 用一个必含的 CJK 字形判定候选字体是否覆盖中文
+            _heavy = ("black", "heavy", "extrabold", "bold")
+
+            def _cjk_ft(n):
                 try:
                     path = fm.findfont(fm.FontProperties(family=n), fallback_to_default=False)
                 except Exception:
-                    path = None
-                if path and os.path.exists(path):
+                    return None
+                if not (path and os.path.exists(path)):
+                    return None
+                try:
+                    ft = FT2Font(path)
+                except Exception:
+                    return None
+                # 仅接受真正含 CJK 字形的字体，避免 generic serif→DejaVu 无中文。
+                return ft if ft.get_char_index(ord(_probe)) else None
+
+            cjk = []
+            for n in (CJK_STYLE_PRESETS.get(cjk_style) or CJK_STYLE_PRESETS["auto"]):
+                ft = _cjk_ft(n)
+                if ft is not None:
+                    cjk.append(ft)
+            # 字重阶梯：CJK 候选里优先常规体面（跳过 Songti.ttc 的 Black 默认面），
+            # 与 render_empirical_chart.fonts() 同口径；但当本机唯一 CJK 字体即
+            # Black（如仅有 Songti.ttc）时，仍取该字体以与渲染器实际用字一致，
+            # 保证测宽口径匹配、且不产生缺字形警告。
+            self.ft = next(
+                (ft for ft in cjk
+                 if not any(tag in (getattr(ft, "style_name", "") or "").lower() for tag in _heavy)),
+                cjk[0] if cjk else None)
+            if self.ft is None:  # 无任何 CJK 字体时才退回 generic 拉丁兜底估算
+                for n in ("serif", "sans-serif"):
                     try:
-                        self.ft = FT2Font(path)
-                        break
+                        path = fm.findfont(fm.FontProperties(family=n), fallback_to_default=False)
                     except Exception:
-                        continue
+                        path = None
+                    if path and os.path.exists(path):
+                        try:
+                            self.ft = FT2Font(path)
+                            break
+                        except Exception:
+                            continue
         except Exception:
             self.ft = None
 
