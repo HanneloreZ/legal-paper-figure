@@ -20,7 +20,7 @@ sys.dont_write_bytecode = True
 from validate_and_mask import UserError, local_path, read_data, run_logged
 
 TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie", "table")
-GRAYS = ("#2B2B2B", "#666666", "#C8C8C8", "#E3E3E3", "#F5F5F5")
+GRAYS = ("#2B2B2B", "#666666", "#D2D2D2", "#E6E6E6", "#F5F5F5")
 GRAYS_DEFAULT = GRAYS
 # 命名色阶预设：C 刊黑白灰（默认）与低饱和冷墨蓝（彩色投稿可用，灰度仍可辨）
 PALETTE_PRESETS = {
@@ -28,7 +28,7 @@ PALETTE_PRESETS = {
     "coolink": ("#162D45", "#2F5267", "#5B8299", "#94B9BA", "#D6E4E5"),
 }
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
-HATCHES = ("", "//", ".", "\\\\", "xx")
+HATCHES = ("", "//", "\\\\", "--", "xx")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
 MARKERS = ("o", "s", "^", "D", "v")
 # 中文风格预设。Linux 上 Noto CJK 的 TTC 常被 matplotlib 注册为
@@ -247,7 +247,7 @@ def plotting(svg_text_mode="none"):
     plt.rcParams.update({
         "axes.spines.right": False, "axes.spines.top": False,
         "font.size": 10, "text.parse_math": False, "axes.unicode_minus": False,
-        "axes.formatter.useoffset": False, "hatch.linewidth": 0.42,
+        "axes.formatter.useoffset": False, "hatch.linewidth": 0.35,
         "axes.linewidth": 0.75, "xtick.major.width": 0.65, "ytick.major.width": 0.65,
         "axes.edgecolor": INK, "text.color": INK, "xtick.color": INK,
         "ytick.color": INK, "svg.fonttype": svg_text_mode, "svg.hashsalt": "legal-paper-figure",
@@ -946,6 +946,7 @@ def _seg_label_kwargs(rect):
 
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
     chart = args.chart_type
+    _vertical_unit_title = False
     # 直接按目标印刷版宽初始化画布（消除“先画大图再硬缩 + 暴力抬字号”）
     w_in = (getattr(args, "print_width_mm", 150.0) or 150.0) / 25.4
     if args.horizontal and chart in {"grouped_bar", "stacked_bar"}:
@@ -985,7 +986,20 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
         xx = list(map(int, x_labels)) if chart == "trend_line" else list(range(len(x_labels)))
         ax.set_axisbelow(True)
         ax.grid(axis="y", color="#E5E5E5", linewidth=0.5, linestyle="-")
-        ax.set_ylabel("占比（%）" if args.percent else unit)
+        _vertical_unit_title = False
+        if (not args.horizontal) and chart in {"trend_line", "stacked_bar", "grouped_bar", "box_plot"}:
+            _u = "%" if args.percent else unit
+            if len(str(_u)) <= 6:
+                # 短纵轴单位改水平顶置左对齐，消除单字 90° 躺倒
+                ax.set_ylabel("")
+                ax.set_title("单位：%" if args.percent else f"单位：{_u}",
+                             loc="left", fontsize=9, fontweight="normal",
+                             color="#4A4A4A", pad=8)
+                _vertical_unit_title = True
+            else:
+                ax.set_ylabel("占比（%）" if args.percent else unit)
+        else:
+            ax.set_ylabel("占比（%）" if args.percent else unit)
         if chart == "box_plot":
             artists = ax.bxp(data, positions=xx, patch_artist=True, widths=0.5,
                              medianprops={"color": INK, "linewidth": 1.4},
@@ -1039,9 +1053,14 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                                         xytext=(0, 2), textcoords="offset points",
                                         ha="center", va="bottom", fontsize=8, color=INK)
             if args.group_col:
-                ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
-                          ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
-                          borderaxespad=0)
+                if _vertical_unit_title:
+                    ax.legend(loc="lower right", bbox_to_anchor=(1.0, 1.015), frameon=False,
+                              ncol=min(3, len(groups)), handlelength=2.2, fontsize=9,
+                              borderaxespad=0)
+                else:
+                    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
+                              ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
+                              borderaxespad=0)
         if chart in {"stacked_bar", "grouped_bar"} and not args.percent:
             ax.set_ylim(bottom=0, top=ax.get_ylim()[1] * 1.06)  # 顶部留白，避免最高柱贴刻度线
         # 消除 30° 斜排：非年份轴且标签偏长时，按每行 5 字折行，保持 rotation=0, ha=center
@@ -1055,7 +1074,7 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
         ax.set_xticks(xx, [_wrap5(x) for x in x_labels], rotation=0, ha="center")
         ax.set_xlabel(label(args.x_col))
     if args.in_figure_title:
-        fig.suptitle(title, fontsize=12)
+        fig.suptitle(title, fontsize=11.5 if _vertical_unit_title else 12)
     return fig
 
 

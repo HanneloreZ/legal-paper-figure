@@ -778,6 +778,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             add_edge([sp, (sp[0], my), (tp[0], my), tp], kind, lab, eid="%s>%s" % (s, d))
 
     # —— 微调2：第二遍统一放标签（此时 all_verticals 完整，可避让所有竖段）——
+    def _bg_color_at(y):
+        # 边标签描边色 = 所在分区带底色，消除跨带纯白光晕
+        for sid, _x0, y0, _bw, bh in band_boxes:
+            if y0 <= y <= y0 + bh:
+                return "#FCFCFB" if sid in boundaries else "#F8F7F4"
+        return "white"
+
     for (lab, pts, eid) in pending_labels:
         r = _place_label(lab, pts, eid)
         if len(r) == 3:
@@ -785,7 +792,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         else:
             lx, ly = r[0], r[1]; ha = "center"
         lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT, color="#333333", zorder=6)
-        lt.set_path_effects([PE.withStroke(linewidth=3.4, foreground="white")])
+        lt.set_path_effects([PE.withStroke(linewidth=3.4, foreground=_bg_color_at(ly))])
         edge_texts.append(lt)
 
     # 底部极简图例
