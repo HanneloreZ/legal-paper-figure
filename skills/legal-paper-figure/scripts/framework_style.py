@@ -96,8 +96,8 @@ def node_size(label, items=None, font_pt=9.5, max_w_pt=150.0, pad_x=14.0, pad_y=
     lines = smart_wrap(label, max_w_pt, font_pt)
     if items:
         lines = lines + ["· " + it for it in items]
-    extra_x = 16.0 if ntype == "decision" else (8.0 if ntype in ("hex", "double", "flag") else 0.0)
-    extra_y = 12.0 if ntype == "decision" else 0.0
+    extra_x = 30.0 if ntype == "decision" else (10.0 if ntype in ("hex", "double", "flag") else 0.0)
+    extra_y = 16.0 if ntype == "decision" else 0.0
     w_pt = max(FL.text_w_pt(ln, font_pt) for ln in lines) * 1.0 + 2 * pad_x + extra_x
     h_pt = len(lines) * line_pt * 1.08 + 2 * pad_y + extra_y
     return (max(w_pt, 52.0) / FL.PT_PER_IN, max(h_pt, 34.0) / FL.PT_PER_IN, lines)
@@ -169,28 +169,32 @@ def draw_node(ax, ntype, x, y, w, h, boundary=False):
 
 
 # ---------- 图例 ----------
-def draw_legend(ax, node_types_used, edge_kinds_used, x, y, w=2.4):
-    """在画布空处绘制形状/线型图例。x,y 为图例框左上角（英寸）。"""
-    from matplotlib.patches import Rectangle, FancyArrowPatch, Polygon
+def draw_legend(ax, node_types_used, edge_kinds_used, x, y, w=2.15):
+    """右下角图例：符号列与文字列固定对齐，行高统一。x,y 为图例框左上角（英寸）。"""
+    from matplotlib.patches import Rectangle, FancyArrowPatch
     from matplotlib.path import Path
-    row = 0.20
-    box_h = (len(node_types_used) + len(edge_kinds_used) + 1) * row + 0.18
+    n = len(node_types_used) + len(edge_kinds_used)
+    if n == 0:
+        return
+    row, pad_top, pad_bot = 0.22, 0.34, 0.14
+    box_h = pad_top + n * row + pad_bot
     ax.add_patch(Rectangle((x, y), w, box_h, facecolor="#fbfbfa", edgecolor="#d8d6cd",
-                           linewidth=0.6, zorder=6))
-    ax.text(x + 0.10, y + 0.13, "图例", fontsize=8.5, fontweight="bold", va="center", zorder=7)
-    yy = y + 0.30
+                           linewidth=0.7, zorder=8))
+    ax.text(x + 0.12, y + 0.17, "图 例", fontsize=8.8, fontweight="bold", va="center", zorder=9)
+    sym_cx, txt_x = x + 0.34, x + 0.68
+    yy = y + pad_top + row / 2
     for t in node_types_used:
         cn, shape, fc, base_ls = NODE_TYPES[t]
-        lw_ = 0.14
-        SHAPES[shape](ax, x + 0.12, yy - lw_ / 2, 0.34, lw_, fc, INK,
-                      "dashed" if base_ls == "dashed" else "solid", 0.9, 7)
-        ax.text(x + 0.56, yy, cn, fontsize=8, va="center", zorder=7)
+        sw, sh = 0.36, 0.15
+        SHAPES[shape](ax, sym_cx - sw / 2, yy - sh / 2, sw, sh, fc, INK,
+                      "dashed" if base_ls == "dashed" else "solid", 0.9, 9)
+        ax.text(txt_x, yy, cn, fontsize=8.0, va="center", ha="left", zorder=9)
         yy += row
     for k in edge_kinds_used:
         cn, ls, lw, arrow = EDGE_KINDS[k]
-        ax.add_patch(FancyArrowPatch(path=Path([(x + 0.12, yy), (x + 0.46, yy)],
+        ax.add_patch(FancyArrowPatch(path=Path([(sym_cx - 0.18, yy), (sym_cx + 0.18, yy)],
                                                [Path.MOVETO, Path.LINETO]),
-                                     arrowstyle=arrow, mutation_scale=7, color=INK,
-                                     linewidth=lw, linestyle=ls, zorder=7))
-        ax.text(x + 0.56, yy, cn, fontsize=8, va="center", zorder=7)
+                                     arrowstyle=arrow, mutation_scale=8, color=INK,
+                                     linewidth=lw, linestyle=ls, zorder=9))
+        ax.text(txt_x, yy, cn, fontsize=8.0, va="center", ha="left", zorder=9)
         yy += row

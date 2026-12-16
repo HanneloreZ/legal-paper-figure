@@ -10,6 +10,8 @@ SAMPLES = {
     "layered": REPO / "examples" / "sample_review_framework.json",
     "swimlane": REPO / "examples" / "sample_governance_swimlane.json",
     "governance": REPO / "examples" / "sample_governance_complex.json",
+    "semantic": REPO / "examples" / "sample_governance_semantic.json",
+    "quadrant_matrix": REPO / "examples" / "sample_quadrant_matrix.json",
 }
 
 def _render(struct_file, out):

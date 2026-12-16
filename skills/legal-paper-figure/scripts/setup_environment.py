@@ -10,6 +10,7 @@
 import argparse
 import json
 import platform
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -87,6 +88,11 @@ def probe():
             report["packages"][pkg] = None
     cjk, latin = probe_fonts()
     report["cjk_fonts"] = cjk
+    # graphviz/dot：框架图布局的可选加速器；缺失时技能自动回退纯 Python 布局，不影响出图。
+    report["dot"] = shutil.which("dot") or None
+    report["packages"]["graphviz(py)"] = (
+        __import__("importlib").util.find_spec("graphviz") is not None
+        or __import__("importlib").util.find_spec("pydot") is not None)
     report["latin_fonts"] = latin
     return report
 

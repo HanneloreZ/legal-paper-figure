@@ -25,15 +25,15 @@ PRESETS = {
             {"id": "context", "label": "环境极", "boundary": True},
         ],
         "nodes": [
-            {"id": "n1", "label": "核心机制", "section": "core"},
-            {"id": "n2", "label": "运行轨道一", "section": "support"},
-            {"id": "n3", "label": "运行轨道二", "section": "support"},
-            {"id": "n4", "label": "外部约束", "section": "context"},
+            {"id": "n1", "label": "核心机制", "section": "core", "type": "mechanism"},
+            {"id": "n2", "label": "运行轨道一", "section": "support", "type": "actor"},
+            {"id": "n3", "label": "运行轨道二", "section": "support", "type": "actor"},
+            {"id": "n4", "label": "外部约束", "section": "context", "type": "external"},
         ],
         "edges": [
-            {"from": "n1", "to": "n2", "label": "输入"},
-            {"from": "n1", "to": "n3", "label": "输出"},
-            {"from": "n4", "to": "n1", "label": "约束"},
+            {"from": "n1", "to": "n2", "kind": "flow", "label": "输入"},
+            {"from": "n1", "to": "n3", "kind": "flow", "label": "输出"},
+            {"from": "n4", "to": "n1", "kind": "supervise", "label": "约束"},
         ],
     },
     "crown-crescent": {
@@ -55,6 +55,34 @@ PRESETS = {
             {"from": "c1", "to": "a1", "label": "分流"},
             {"from": "c1", "to": "b1", "label": "分流"},
             {"from": "a1", "to": "o1"},
+        ],
+    },
+    "authorization-chain": {
+        "layout": "governance",
+        "title": "授权—审查—反馈链〔示例骨架，请替换〕",
+        "source": "【待补依据】",
+        "groups": [
+            {"id": "src", "label": "授权依据"},
+            {"id": "rev", "label": "审查环节"},
+            {"id": "out", "label": "处理结果"},
+            {"id": "ext", "label": "外部监督", "boundary": True},
+        ],
+        "nodes": [
+            {"id": "norm", "label": "上位授权规范", "section": "src", "type": "norm",
+             "items": ["权限范围", "适用条件"], "expand": True},
+            {"id": "apply", "label": "提交申请", "section": "rev", "type": "process"},
+            {"id": "judge", "label": "是否符合条件", "section": "rev", "type": "decision"},
+            {"id": "approve", "label": "作出处理决定", "section": "out", "type": "output"},
+            {"id": "return", "label": "退回补正", "section": "out", "type": "process"},
+            {"id": "sup", "label": "备案与监督", "section": "ext", "type": "external"},
+        ],
+        "edges": [
+            {"from": "norm", "to": "judge", "kind": "authorize", "label": "依据"},
+            {"from": "apply", "to": "judge", "kind": "flow"},
+            {"from": "judge", "to": "approve", "kind": "flow", "label": "是"},
+            {"from": "judge", "to": "return", "kind": "flow", "label": "否"},
+            {"from": "approve", "to": "sup", "kind": "file", "label": "备案"},
+            {"from": "sup", "to": "apply", "kind": "feedback", "label": "补正重报"},
         ],
     },
 }
@@ -343,7 +371,9 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
                                    linewidth=0.9 if dashed else 0.6,
                                    linestyle=(0, (4, 2.4)) if dashed else "solid"))
             ax.text(x0 + 0.09, y0 + 0.13, stitle, ha="left", va="top", fontsize=8.4,
-                    color="#4a4a4a", fontweight="bold", zorder=1)
+                    color="#4a4a4a", fontweight="bold", zorder=7,
+                    bbox={"facecolor": "#f4f3ef" if not dashed else "#fbfbfa",
+                          "edgecolor": "none", "pad": 1.4})
 
     # 5) 语义形状节点 + 文字（主标签加粗，子条目小字）
     node_texts = []
@@ -357,27 +387,46 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         _w, _h, lines, main, sub = sized[nid]
         # 单一文字 artist，与 box 一一对应（子条目已并入 lines 并折行）
         node_texts.append(ax.text(x + w / 2, y + h / 2, "\n".join(lines), ha="center",
-                                  va="center", fontsize=9.3, zorder=4, linespacing=1.14))
+                                  va="center", fontsize=8.6 if ntype == "decision" else 9.3,
+                                  zorder=4, linespacing=1.14))
 
-    # 6) 类型化连线（线型/箭头随 kind），dot 折线路由，端口吸附框边
+    # 6) 类型化连线：自研正交路由（只用 dot 的节点坐标，边按框锚点走折线，稳定可见）
     edge_texts = []
+    sec_rank = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
+    used_gap = Counter()
     for s, d, lab, kind in edges:
-        pts = routes.get((s, d))
-        if not pts or s not in pos or d not in pos:
+        if s not in pos or d not in pos:
             continue
-        pts = list(pts)
-        pts[0] = _anchor(pts[0], pts[1], pos[s])
-        pts[-1] = _anchor(pts[-1], pts[-2], pos[d])
+        sx, sy, sw, sh = pos[s]
+        dx, dy, dw, dh = pos[d]
+        rs, rd = sec_rank[s], sec_rank[d]
         cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
-        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
+        if rd > rs:                       # 正向：下→上
+            sp = (sx + sw / 2, sy + sh)
+            tp = (dx + dw / 2, dy)
+            key = (s, "out")
+            off = 0.12 + 0.14 * (used_gap[key] % 3); used_gap[key] += 1
+            midy = (sp[1] + tp[1]) / 2
+            points = [sp, (sp[0], midy), (tp[0], midy), tp]
+        elif rd < rs:                     # 回流/逆向：走右侧通道
+            sp = (sx + sw, sy + sh / 2)
+            tp = (dx + dw, dy + dh / 2)
+            rail = max(sx + sw, dx + dw) + 0.34
+            points = [sp, (rail, sp[1]), (rail, tp[1]), tp]
+            arrow = "-|>"
+        else:                             # 同分区/同层：横向带弧
+            sp = (sx + sw, sy + sh / 2)
+            tp = (dx, dy + dh / 2)
+            if tp[0] < sp[0]:
+                sp, tp = (sx, sy + sh / 2), (dx + dw, dy + dh / 2)
+            my = (sp[1] + tp[1]) / 2 - 0.18
+            points = [sp, (sp[0], my), (tp[0], my), tp]
+        shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
-                                     linewidth=lw, color=INK, linestyle=ls, zorder=2))
+                                     linewidth=lw, color=INK, linestyle=ls, zorder=5))
         if lab:
-            if len(pts) >= 3:
-                lx, ly = (pts[1][0] + pts[2][0]) / 2, (pts[1][1] + pts[2][1]) / 2
-            else:
-                lx, ly = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
-            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=5,
+            lx, ly = (points[1][0] + points[2][0]) / 2, points[1][1]
+            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=6,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
 
     # 7) 图例
