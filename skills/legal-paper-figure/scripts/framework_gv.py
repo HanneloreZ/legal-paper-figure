@@ -20,7 +20,7 @@ GV_NODE = {
     "actor":     ("box", "rounded,filled", "#ffffff"),
     "norm":      ("box", "filled", "#f1f0ec"),            # peripheries=2 双线
     "decision":  ("diamond", "filled", "#ffffff"),
-    "output":    ("box3d", "filled", "#eef1f4"),
+    "output":    ("note", "filled", "#eef1f4"),              # 折角=产出/交付物（扁平，学术插图一致风格）
     "mechanism": ("hexagon", "filled", "#f5f4f0"),
     "external":  ("box", "rounded,filled,dashed", "#fafafa"),
     "process":   ("box", "filled", "#ffffff"),
@@ -114,7 +114,7 @@ def _node_line(nid, label, ntype, nmeta):
     extra = ""
     if ntype == "norm":
         extra = ", peripheries=2"          # 双线框=规范/依据
-    if shape in ("diamond", "hexagon", "box3d"):
+    if shape in ("diamond", "hexagon", "note"):
         style = "filled" + (",dashed" if ntype == "external" else "")
     return (f'"{nid}" [label={lbl}, shape={shape}, style="{style}", fillcolor="{fill}"{extra}];')
 
