@@ -255,6 +255,22 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     pos = {}              # nid -> (x, y, w, h)
     node_sec = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
 
+    # —— 预计算：哪些子行含"带文字标签的左右紧邻同行边"→该行横向间距放宽到 ROW_GAP_WIDE，
+    #    让水平箭头与 '提请' 等标签从容居中、不碰边框（Gemini 精确规格 2.3.3）。——
+    ROW_GAP_WIDE = 12.0
+    _nid_cell = {}
+    for sid in sec_ids:
+        for ri, row in enumerate(rows_of[sid]):
+            for ci, nid in enumerate(row):
+                _nid_cell[nid] = (sid, ri, ci)
+    _wide_rows = set()
+    for (s, d, lab, kind) in edges:
+        if not lab or kind == "feedback":
+            continue
+        cs_, ds_ = _nid_cell.get(s), _nid_cell.get(d)
+        if cs_ and ds_ and cs_[0] == ds_[0] and cs_[1] == ds_[1] and abs(cs_[2] - ds_[2]) == 1:
+            _wide_rows.add((cs_[0], cs_[1]))
+
     # 先按内容算每带高度
     for sid in sec_ids:
         rows = rows_of[sid]
@@ -263,7 +279,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         for ri, row in enumerate(rows):
             k = len(row)
             inner = CONTENT_W - 2 * PAD_X
-            slot_w = (inner - NODE_GAP_X * (k - 1)) / k if k else inner
+            gap_r = ROW_GAP_WIDE if (sid, ri) in _wide_rows else NODE_GAP_X
+            slot_w = (inner - gap_r * (k - 1)) / k if k else inner
             cells = []
             row_max_h = 0.0
             for nid in row:
@@ -280,7 +297,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 node_h = max(9.0, th + 4.8)
                 row_max_h = max(row_max_h, node_h)
                 cells.append((nid, node_w, lines, avail))
-            row_spec.append((row_max_h, cells, slot_w))
+            row_spec.append((row_max_h, cells, slot_w, gap_r))
             band_content_h += row_max_h
         band_content_h += SUB_ROW_GAP * max(len(rows) - 1, 0)
         # 标题栏高度下限
@@ -299,8 +316,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         band_h, band_content_h, row_spec, _tl = band_layout[sid]
         off = (band_h - band_content_h) / 2.0
         ry = off
-        for (row_h, cells, slot_w) in row_spec:
-            row_total = slot_w * len(cells) + NODE_GAP_X * (len(cells) - 1)
+        for (row_h, cells, slot_w, gap_r) in row_spec:
+            row_total = slot_w * len(cells) + gap_r * (len(cells) - 1)
             x_start = CONTENT_X0 + PAD_X + max(0.0, (CONTENT_W - 2 * PAD_X - row_total) / 2.0)
             cxp = x_start
             for (nid, node_w, lines, avail) in cells:
@@ -308,7 +325,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 nh = row_h
                 ny = ry
                 loc[nid] = (nx, ny, node_w, nh)
-                cxp += slot_w + NODE_GAP_X
+                cxp += slot_w + gap_r
             ry += row_h + SUB_ROW_GAP
 
     cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
