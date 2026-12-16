@@ -687,6 +687,20 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     col_total = {group: sum(values.get((name, group), 0) for name in x_labels) for group in groups}
     ncols = len(groups) + 2  # 行名 + 各列 + 合计
     nrows = len(x_labels) + 2  # 表头 + 各行 + 合计行
+    # —— 内容感知列宽：行名(stub)列按最长机构名(CJK)给足宽度，数字列按位宽收紧 ——
+    def _cu(s):  # 字符度量：CJK≈2、ASCII≈1，近似印刷占宽比例
+        return sum(2 if ord(c) > 0x2E80 else 1 for c in str(s))
+    hdr0 = label(args.x_col, 14)
+    stub_w = max(_cu(hdr0), _cu("合计"), *[_cu(n) for n in x_labels])
+    num_w = [max([_cu(g)] + [_cu(f"{values.get((name, g), 0):,}") for name in x_labels]
+                 + [_cu(f"{col_total[g]:,}")]) for g in groups]
+    tot_w = max(_cu("合计"), _cu(f"{summary['n']:,}"), *[_cu(f"{row_total[n]:,}") for n in x_labels])
+    weights = [max(stub_w * 1.18, 6.0)] + [max(2.6, w) for w in num_w] + [max(2.6, tot_w)]
+    tw = sum(weights)
+    edges = [0.0]
+    for w in weights:
+        edges.append(edges[-1] + w / tw * ncols)
+    pad = 0.09  # 单元格内缩（与旧版 0.08/0.92 观感一致）
     ax.set(xlim=(0, ncols), ylim=(nrows, 0))
     ax.axis("off")
     # —— 标准中文学术期刊三线表：去单元格灰底与竖线，仅主横线 ——
@@ -694,24 +708,24 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     ax.plot([0, ncols], [1, 1], color="#1F1F1F", linewidth=0.75, clip_on=False, zorder=2)         # 栏目底线
     ax.plot([0, ncols], [nrows - 1, nrows - 1], color="#999999", linewidth=0.45, clip_on=False, zorder=2)  # 合计行上细线
     ax.plot([0, ncols], [nrows, nrows], color="#1F1F1F", linewidth=1.5, clip_on=False, zorder=2)  # 底线
-    headers = [label(args.x_col, 14)] + [str(g) for g in groups] + ["合计"]
+    headers = [hdr0] + [str(g) for g in groups] + ["合计"]
     for col, text in enumerate(headers):
         if col == 0:
-            ax.text(0.08, 0.5, text, ha="left", va="center", fontsize=9, fontweight="bold")
+            ax.text(edges[0] + pad, 0.5, text, ha="left", va="center", fontsize=9, fontweight="bold")
         else:
-            ax.text(col + 0.92, 0.5, text, ha="right", va="center", fontsize=9, fontweight="bold")
+            ax.text(edges[col + 1] - pad, 0.5, text, ha="right", va="center", fontsize=9, fontweight="bold")
     for row, name in enumerate(x_labels, start=1):
-        ax.text(0.08, row + 0.5, str(name), ha="left", va="center", fontsize=9)
+        ax.text(edges[0] + pad, row + 0.5, str(name), ha="left", va="center", fontsize=9)
         for col, group in enumerate(groups, start=1):
             cell = values.get((name, group), 0)
-            ax.text(col + 0.92, row + 0.5, f"{cell:,}", ha="right", va="center", fontsize=9)
-        ax.text(ncols - 1 + 0.92, row + 0.5, f"{row_total[name]:,}", ha="right", va="center",
+            ax.text(edges[col + 1] - pad, row + 0.5, f"{cell:,}", ha="right", va="center", fontsize=9)
+        ax.text(edges[ncols] - pad, row + 0.5, f"{row_total[name]:,}", ha="right", va="center",
                 fontsize=9, fontweight="bold")
     last = len(x_labels) + 1
-    ax.text(0.08, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold")
+    ax.text(edges[0] + pad, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold")
     for col, group in enumerate(groups, start=1):
-        ax.text(col + 0.92, last + 0.5, f"{col_total[group]:,}", ha="right", va="center", fontsize=9)
-    ax.text(ncols - 1 + 0.92, last + 0.5, f"{summary['n']:,}", ha="right", va="center",
+        ax.text(edges[col + 1] - pad, last + 0.5, f"{col_total[group]:,}", ha="right", va="center", fontsize=9)
+    ax.text(edges[ncols] - pad, last + 0.5, f"{summary['n']:,}", ha="right", va="center",
             fontsize=9, fontweight="bold")
     ax.set_title(f"单位：{unit}", loc="left", fontsize=9, pad=10)
 
