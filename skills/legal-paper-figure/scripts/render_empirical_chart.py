@@ -944,6 +944,20 @@ def _seg_label_kwargs(rect):
     return (text_color, bbox)
 
 
+def _snap_ylim_top(ax, data_max, headroom=1.12):
+    """v11 规格1：纵轴上限精准对齐最顶刻度，消除数据最大值上方的裸露悬空短棍。"""
+    if data_max <= 0:
+        return
+    raw_top = data_max * headroom
+    ax.set_ylim(bottom=0, top=raw_top)
+    ticks = [t for t in ax.get_yticks() if t >= 0]
+    if len(ticks) >= 2:
+        step = ticks[1] - ticks[0]
+        if step > 0:
+            snapped = math.ceil(raw_top / step) * step
+            ax.set_ylim(bottom=0, top=snapped)
+
+
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
     chart = args.chart_type
     _vertical_unit_title = False
@@ -1052,6 +1066,13 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                                         xy=(rect.get_x() + rect.get_width() / 2, rect.get_y() + value),
                                         xytext=(0, 2), textcoords="offset points",
                                         ha="center", va="bottom", fontsize=8, color=INK)
+            if args.show_values and chart == "stacked_bar" and not args.percent:
+                # v11 规格1：非百分比堆叠柱顶补标合计总数（加粗 #262626，与柱内常规分量数区分层级）
+                for xpos, total_val in zip(xx, floor):
+                    if total_val > 0:
+                        ax.annotate(display(Decimal(str(total_val))), xy=(xpos, total_val),
+                                    xytext=(0, 3), textcoords="offset points", ha="center",
+                                    va="bottom", fontsize=9, fontweight="bold", color="#262626")
             if args.group_col:
                 if _vertical_unit_title:
                     ax.legend(loc="lower right", bbox_to_anchor=(1.0, 1.015), frameon=False,
@@ -1061,8 +1082,18 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                               ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
                               borderaxespad=0)
-        if chart in {"stacked_bar", "grouped_bar"} and not args.percent:
-            ax.set_ylim(bottom=0, top=ax.get_ylim()[1] * 1.06)  # 顶部留白，避免最高柱贴刻度线
+        if not args.percent and chart in {"stacked_bar", "grouped_bar", "trend_line"}:
+            # v11 规格1：纵轴上限对齐最顶刻度（消除悬空短棍），替代旧的 get_ylim()*1.06
+            if chart == "stacked_bar":
+                _dmax = max(floor, default=0)
+                _hr = 1.14 if args.show_values else 1.08
+            elif chart == "grouped_bar":
+                _dmax = max((v for v in data.values()), default=0)
+                _hr = 1.14 if args.show_values else 1.08
+            else:  # trend_line
+                _dmax = max((v for v in data.values()), default=0)
+                _hr = 1.10
+            _snap_ylim_top(ax, _dmax, headroom=_hr)
         # 消除 30° 斜排：非年份轴且标签偏长时，按每行 5 字折行，保持 rotation=0, ha=center
         _is_year = args.x_col in {"年份", "年度"} or (
             x_labels and all(re.fullmatch(r"\d{2,4}", str(x)) for x in x_labels))

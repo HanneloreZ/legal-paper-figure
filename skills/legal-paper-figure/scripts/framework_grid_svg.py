@@ -556,17 +556,20 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                     best = (L, min(x1, x2), max(x1, x2), y1)
         if best and best[0] >= 6.0:
             _L, x0, x1, y = best
+            is_short = best[0] <= 16.0  # v11 规格2：短箭杆保护，修「提请」贴脸
+            dx_dir = points[-1][0] - points[0][0]
+            shift = ((1.4 if dx_dir < 0 else -1.4) if dx_dir != 0 else 0.0) if is_short else 0.0
             lw = meas.width_mm(lab, EDGE_PT) + 2.0
             for q in (0.5, 0.26, 0.74, 0.18, 0.82, 0.38, 0.62):
-                lx = x0 + (x1 - x0) * q
+                lx = x0 + (x1 - x0) * q + shift
                 box = (lx - lw / 2, y - 1.8, lw, 3.6)
                 if (not _box_hit(box, node_boxes_mm) and not _box_hit(box, placed_labels)
                         and not _vseg_hit_box(box, eid)):
                     placed_labels.append(box)
-                    return (lx, y, "center")
-            lx = x0 + (x1 - x0) * 0.5
+                    return (lx, y, "center", is_short)
+            lx = x0 + (x1 - x0) * 0.5 + shift
             placed_labels.append((lx - lw / 2, y - 1.8, lw, 3.6))
-            return (lx, y, "center")
+            return (lx, y, "center", is_short)
         # 纯垂直线：标签放竖直段中点，右偏 2.5mm(ha=left)，不骑竖线
         seg = points[len(points) // 2]
         _h = len(points) // 2
@@ -787,12 +790,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
 
     for (lab, pts, eid) in pending_labels:
         r = _place_label(lab, pts, eid)
-        if len(r) == 3:
-            lx, ly, ha = r
-        else:
-            lx, ly = r[0], r[1]; ha = "center"
+        lx, ly, ha = r[0], r[1], r[2]
+        is_short = r[3] if len(r) >= 4 else False  # v11 规格2：短段描边收窄 2.0
         lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT, color="#333333", zorder=6)
-        lt.set_path_effects([PE.withStroke(linewidth=3.4, foreground=_bg_color_at(ly))])
+        lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
+                                          foreground=_bg_color_at(ly))])
         edge_texts.append(lt)
 
     # 底部极简图例
