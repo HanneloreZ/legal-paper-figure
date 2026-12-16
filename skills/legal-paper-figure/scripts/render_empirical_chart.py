@@ -868,6 +868,12 @@ def draw_small_multiples(plt, args, summary, x_labels, groups, data, title, unit
                                 xy=(rect.get_x() + rect.get_width() / 2, rect.get_height()),
                                 xytext=(0, 1.5), textcoords="offset points",
                                 ha="center", va="bottom", fontsize=7)
+    # 小多图同样标注统计单位，与其它实证模板（r20/r21 已统一 sankey/heatmap/table/纵向图/pie）
+    # 一致采用 `单位：{unit}` 冒号式；各面板纵轴数字此前无任何单位口径，读者无从分辨件/占比。
+    # 字号 9、常规字重、#4A4A4A 灰，置顶部居中（面板顶部仅 group 标题，留出上边距），避开各面板标题。
+    if unit:
+        fig.text(0.5, 0.985, f"单位：{unit}", ha="center", va="top",
+                 fontsize=9, color="#4A4A4A", fontweight="normal")
     return fig
 
 
