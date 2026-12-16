@@ -985,7 +985,7 @@ def main():
         # —— 矢量路径仅在用户显式 --renderer d2|graphviz 时启用；auto/grid 走确定性网格引擎 ——
         want_vector = (mode in ("layered", "governance", "swimlane")
                        and getattr(args, "renderer", "auto") in ("d2", "graphviz"))
-        use_grid = (mode in ("layered", "governance")
+        use_grid = (mode in ("layered", "governance", "swimlane")
                     and getattr(args, "renderer", "auto") in ("auto", "grid"))
         if want_vector:
             gv_nodes = nodes
@@ -1108,8 +1108,13 @@ def main():
                 "cells": [{"id": cell_id, "label": cell_label, "items": cell_items}
                           for cell_id, cell_label, cell_items in quadrant_cells]}
         elif mode == "swimlane":
-            fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
-            graph_meta = None
+            if use_grid:
+                fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_swimlane(
+                    plt, sections, nodes, edges, phases, placement,
+                    print_width_mm=args.print_width_mm, cjk_style=args.cjk_style)
+            else:
+                fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
+                graph_meta = None
         else:
             if use_grid:
                 fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_framework(

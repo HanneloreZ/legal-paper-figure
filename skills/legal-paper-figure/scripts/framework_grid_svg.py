@@ -830,6 +830,304 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     return fig, ax, node_texts, edge_texts, meta
 
 
+# —— v14 规格2A：swimlane（角色行 × 阶段列）150mm 毫米网格引擎 ——
+SW_MAIN_PT = 8.5
+SW_EDGE_PT = 7.8
+SW_COL_GAP = 5.5
+SW_COL_GAP_WIDE = 11.0
+SW_HEADER_H = 8.5
+SW_PAD_X = 3.0
+SW_RAIL_H = 8.0
+SW_NUMS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮"
+
+
+def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
+                       print_width_mm=150.0, cjk_style="auto"):
+    """泳道图网格引擎：角色(行)×阶段(列) 严格毫米网格，零缩字零穿框。
+    返回与 draw_graph 兼容的 5 元组 (fig, ax, node_texts, edge_texts, meta)。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+    from matplotlib.path import Path
+    from matplotlib import patheffects as PE
+
+    meas = _Measurer(cjk_style)
+    W_mm = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    MARGIN_Y = 3.0
+    phase_ids = list(phases.keys())
+    role_ids = list(sections.keys())
+    nP, nR = len(phase_ids), len(role_ids)
+
+    col_idx = {}
+    for nid in nodes:
+        ph = placement.get(nid)
+        sec = nodes[nid][0]
+        col_idx[nid] = (phase_ids.index(ph) if ph in phase_ids else 0,
+                        role_ids.index(sec) if sec in role_ids else 0)
+
+    # 列间走廊：带标签的同行紧邻边跨越的间隙放宽至 11.0
+    labeled_gap = set()
+    for (s, d, lab, kind) in edges:
+        if s in col_idx and d in col_idx and lab:
+            cs, rs = col_idx[s]
+            cd, rd = col_idx[d]
+            if rs == rd and cd == cs + 1:
+                labeled_gap.add(cs)
+    col_gaps = [SW_COL_GAP_WIDE if i in labeled_gap else SW_COL_GAP
+                for i in range(max(nP - 1, 0))]
+
+    has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
+                   for (s, d, _l, kind) in edges if s in col_idx and d in col_idx)
+    RAIL_H = SW_RAIL_H if has_back else 0.0
+
+    X0 = MARGIN_X
+    X1 = W_mm - MARGIN_X
+    CONTENT_X0 = X0 + TITLE_COL_W + SW_PAD_X
+    col_w = (W_mm - 2 * MARGIN_X - TITLE_COL_W - 2 * SW_PAD_X - sum(col_gaps)) / max(nP, 1)
+    col_x0, cx = {}, CONTENT_X0
+    for i, ph in enumerate(phase_ids):
+        col_x0[ph] = cx
+        cx += col_w + (col_gaps[i] if i < nP - 1 else 0.0)
+    col_cx = {ph: col_x0[ph] + col_w / 2.0 for ph in phase_ids}
+    gap_mid = {i: col_x0[phase_ids[i]] + col_w + col_gaps[i] / 2.0
+               for i in range(nP - 1)}
+
+    # 序号按 (phase_index, role_index) 生成，整体折行
+    order = sorted(nodes, key=lambda n: (col_idx[n][0], col_idx[n][1]))
+    num_of = {n: SW_NUMS[i] for i, n in enumerate(order)}
+    node_lines = {}
+    for nid in nodes:
+        text = f"{num_of[nid]} {nodes[nid][1]}"
+        node_lines[nid] = wrap_text_mm(text, max(10.0, col_w - 2 * SW_PAD_X), SW_MAIN_PT, meas)
+
+    # 同行等高 + 行带高
+    row_node_h = {}
+    for r in range(nR):
+        h = 0.0
+        for nid in nodes:
+            if col_idx[nid][1] == r:
+                th = len(node_lines[nid]) * SW_MAIN_PT * LINE_FACTOR * 25.4 / 72.0
+                h = max(h, max(9.5, th + 4.4))
+        row_node_h[r] = h
+    row_h = {r: max(13.0, row_node_h[r] + 7.5) for r in range(nR)}
+
+    header_y0 = MARGIN_Y
+    rows_y0, y = {}, header_y0 + SW_HEADER_H
+    for r in range(nR):
+        rows_y0[r] = y
+        y += row_h[r]
+    table_bottom = y
+    rail_y0 = table_bottom if has_back else None
+    H_mm = table_bottom + RAIL_H + MARGIN_Y
+
+    pos = {}
+    for nid in nodes:
+        ci, r = col_idx[nid]
+        ph = phase_ids[ci]
+        h = row_node_h[r]
+        cy = rows_y0[r] + row_h[r] / 2.0
+        pos[nid] = (col_x0[ph], cy - h / 2.0, col_w, h)
+
+    fig, ax = plt.subplots(figsize=(W_mm / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W_mm), ylim=(H_mm, 0))
+    ax.axis("off")
+
+    # 表头带
+    ax.add_patch(Rectangle((X0, header_y0), X1 - X0, SW_HEADER_H,
+                           facecolor="#EFEEE9", edgecolor="none", zorder=0))
+    ax.plot([X0, X1], [header_y0, header_y0], color="#D4D2CA", lw=0.6, zorder=1)
+    ax.plot([X0, X1], [header_y0 + SW_HEADER_H, header_y0 + SW_HEADER_H],
+            color="#D4D2CA", lw=0.6, zorder=1)
+    ax.plot([X0, X1], [header_y0 + SW_HEADER_H, header_y0 + SW_HEADER_H],
+            color="#8C8C8C", lw=0.8, zorder=1)
+    ax.text(X0 + TITLE_COL_W / 2, header_y0 + SW_HEADER_H / 2, "主体＼阶段",
+            ha="center", va="center", fontsize=8.0, color="#4A4A4A", zorder=4)
+    for ph in phase_ids:
+        lines = wrap_text_mm(phases[ph], max(8.0, col_w - 2.0), SW_MAIN_PT, meas)
+        ax.text(col_cx[ph], header_y0 + SW_HEADER_H / 2, "\n".join(lines),
+                ha="center", va="center", fontsize=SW_MAIN_PT, color="#222222",
+                fontweight="bold", zorder=4, linespacing=1.15)
+
+    # 角色行带（交替底色）+ 左列角色栏 + 外框
+    for r in range(nR):
+        ax.add_patch(Rectangle((X0, rows_y0[r]), X1 - X0, row_h[r],
+                               facecolor="#F8F7F4" if r % 2 == 0 else "#FFFFFF",
+                               edgecolor="none", zorder=0))
+        ax.add_patch(Rectangle((X0, rows_y0[r]), CONTENT_X0 - X0, row_h[r],
+                               facecolor="#EFEEE9", edgecolor="none", zorder=0.5))
+        title_lines = wrap_text_mm(sections[role_ids[r]] or "", TITLE_COL_W - 4.0,
+                                   SW_MAIN_PT, meas)
+        if title_lines and title_lines != [""]:
+            ax.text(X0 + (CONTENT_X0 - X0) / 2, rows_y0[r] + row_h[r] / 2,
+                    "\n".join(title_lines), ha="center", va="center",
+                    fontsize=SW_MAIN_PT, color="#222222", fontweight="bold",
+                    zorder=4, linespacing=1.15)
+    ax.add_patch(Rectangle((X0, header_y0), X1 - X0,
+                           table_bottom - header_y0, facecolor="none",
+                           edgecolor="#D4D2CA", lw=0.6, zorder=1))
+    for i in range(nP - 1):
+        mx = gap_mid[i]
+        ax.plot([mx, mx], [header_y0 + SW_HEADER_H, table_bottom],
+                color="#DCDAD2", lw=0.5, linestyle=(0, (3, 2)), zorder=0.8)
+
+    # 节点（微圆角矩形，zorder=3/4）
+    node_texts = []
+    box_list = []
+    for nid in nodes:
+        x, yy, w, h = pos[nid]
+        box_list.append((x, yy, w, h))
+        st = dict(NODE_STYLE.get(nodes[nid][2], NODE_STYLE["process"]))
+        ax.add_patch(FancyBboxPatch((x, yy), w, h,
+                                    boxstyle="round,pad=0,rounding_size=1.2",
+                                    facecolor=st["fc"], edgecolor=st["ec"],
+                                    linewidth=st["lw"], zorder=3))
+        t = ax.text(x + w / 2, yy + h / 2, "\n".join(node_lines[nid]),
+                    ha="center", va="center", fontsize=SW_MAIN_PT,
+                    color="#1F1F1F", zorder=4, linespacing=1.18)
+        node_texts.append(t)
+
+    # —— 正交走廊连线 ——
+    def _bg_color_at(y):
+        if header_y0 <= y <= header_y0 + SW_HEADER_H:
+            return "#EFEEE9"
+        for r in range(nR):
+            if rows_y0[r] <= y <= rows_y0[r] + row_h[r]:
+                return "#F8F7F4" if r % 2 == 0 else "#FFFFFF"
+        return "white"
+
+    edge_polys = []
+    edge_texts = []
+    edges_drawn = 0
+    gap_bus_count = {}
+    pending_labels = []
+    placed_labels = []
+
+    def add_edge(pts, kind, lab, eid=""):
+        nonlocal edges_drawn
+        clean = [pts[0]]
+        for p in pts[1:]:
+            if abs(p[0] - clean[-1][0]) > 1e-4 or abs(p[1] - clean[-1][1]) > 1e-4:
+                clean.append(p)
+        pts = clean
+        est = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND])
+        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
+        arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
+                              linewidth=est["lw"], color=est["color"],
+                              linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
+                              shrinkA=0, shrinkB=0)
+        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
+                              PE.Normal()])
+        ax.add_patch(arr)
+        edges_drawn += 1
+        edge_polys.append(pts)
+        if lab:
+            pending_labels.append((lab, pts, eid))
+
+    def _label_hit(box):
+        lx, ly, lw, lh = box
+        for (bx, by, bw, bh) in box_list:
+            if not (lx + lw < bx or bx + bw < lx or ly + lh < by or by + bh < ly):
+                return True
+        for (px, py, pw, ph_) in placed_labels:
+            if not (lx + pw < px or px + pw < lx or py + ph_ < ly or ly + lh < py):
+                return True
+        return False
+
+    for (s, d, lab, kind) in edges:
+        if s not in pos or d not in pos:
+            continue
+        cs, rs = col_idx[s]
+        cd, rd = col_idx[d]
+        sx, sy, sw, sh = pos[s]
+        dx, dy, dw, dh = pos[d]
+        eid = "%s>%s" % (s, d)
+        if kind == "feedback" or cd < cs:
+            # 回流：源框底 → 底部回流槽 → 目标框底
+            lane_y = rail_y0 + RAIL_H / 2.0
+            pts = [(sx + sw / 2, sy + sh), (sx + sw / 2, lane_y),
+                   (dx + dw / 2, lane_y), (dx + dw / 2, dy + dh)]
+            add_edge(pts, kind, lab, eid)
+        elif rs == rd and cd == cs + 1:
+            # 同行紧邻右向：水平直线，右/左侧边中点
+            pts = [(sx + sw, sy + sh / 2), (dx, dy + dh / 2)]
+            add_edge(pts, kind, lab, eid)
+        else:
+            # 正向跨行/跨列：源框右侧 → 源列右走廊 → 目标行槽 → 目标框顶/底
+            gi = cs if cs < nP - 1 else cs - 1
+            k = gap_bus_count.get(gi, 0)
+            gap_bus_count[gi] = k + 1
+            x_bus = gap_mid[gi] + (k - 0.5) * 1.6
+            ey = sy + sh / 2.0
+            if rd >= rs:
+                gy = dy - 2.0
+                enter = (dx + dw / 2, dy)
+            else:
+                gy = dy + dh + 2.0
+                enter = (dx + dw / 2, dy + dh)
+            pts = [(sx + sw, ey), (x_bus, ey), (x_bus, gy),
+                   (dx + dw / 2, gy), enter]
+            add_edge(pts, kind, lab, eid)
+
+    # 边标签：骑最长水平段，避节点框与已放标签
+    for (lab, pts, eid) in pending_labels:
+        best = None
+        for i in range(len(pts) - 1):
+            (x1, y1), (x2, y2) = pts[i], pts[i + 1]
+            if abs(y1 - y2) < 0.6:
+                L = abs(x2 - x1)
+                if best is None or L > best[0]:
+                    best = (L, min(x1, x2), max(x1, x2), y1)
+        lw = meas.width_mm(lab, SW_EDGE_PT) + 2.0
+        lh = SW_EDGE_PT * 1.6 * 25.4 / 72.0
+        placed = None
+        if best and best[0] >= 6.0:
+            _L, x0, x1, y = best
+            is_short = best[0] <= 16.0
+            dx_dir = pts[-1][0] - pts[0][0]
+            shift = ((1.2 if dx_dir < 0 else -1.2) if dx_dir != 0 else 0.0) if is_short else 0.0
+            for q in (0.5, 0.3, 0.7, 0.2, 0.8):
+                lx = x0 + (x1 - x0) * q + shift
+                box = (lx - lw / 2, y - lh / 2, lw, lh)
+                if not _label_hit(box):
+                    placed = (lx, y, "center", is_short, box)
+                    break
+            if placed is None:
+                lx = x0 + (x1 - x0) * 0.5 + shift
+                placed = (lx, y, "center", is_short, (lx - lw / 2, y - lh / 2, lw, lh))
+        else:
+            seg = pts[len(pts) // 2]
+            nxt = pts[min(len(pts) // 2 + 1, len(pts) - 1)]
+            vx = seg[0]
+            my = (seg[1] + nxt[1]) / 2 if nxt[1] != seg[1] else (pts[0][1] + pts[-1][1]) / 2
+            for off, ha in ((2.5, "left"), (-2.5, "right")):
+                box = (vx + off if ha == "left" else vx + off - lw,
+                       my - lh / 2, lw, lh)
+                if not _label_hit(box):
+                    placed = (vx + off, my, ha, False, box)
+                    break
+            if placed is None:
+                placed = (vx + 2.5, my, "left", False, (vx + 2.5, my - lh / 2, lw, lh))
+        lx, ly, ha, is_short, box = placed
+        placed_labels.append(box)
+        lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=SW_EDGE_PT,
+                     color="#333333", zorder=6)
+        lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
+                                           foreground=_bg_color_at(ly))])
+        edge_texts.append(lt)
+
+    meta = {
+        "engine": "grid",
+        "canvas_in": [round(W_mm / MM_PER_IN, 2), round(H_mm / MM_PER_IN, 2)],
+        "canvas_mm": [round(W_mm, 1), round(H_mm, 1)],
+        "aspect_ratio": round(W_mm / max(H_mm, 1e-6), 2),
+        "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
+                  for nid, v in pos.items()},
+        "box_list": box_list,
+        "edges_drawn": edges_drawn,
+        "edge_crossings": _count_crossings(edge_polys),
+    }
+    return fig, ax, node_texts, edge_texts, meta
+
+
 def _count_crossings(polys):
     polys = [p for p in polys if p and len(p) >= 2]
 
