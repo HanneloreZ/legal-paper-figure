@@ -60,6 +60,7 @@ PRESETS = {
 }
 from validate_and_mask import UserError, local_path, read_data, run_logged
 import framework_layout as FL
+import framework_style as FS
 
 
 def items(raw, key, limit, fields, required=True, optional_extra=None):
@@ -117,7 +118,8 @@ def parse(raw):
     fields = {"id", "label", "section"}
     if phases:
         fields.add("phase")
-    for node in items(raw, "nodes", 15, fields):
+    valid_types = set(FS.NODE_TYPES)
+    for node in items(raw, "nodes", 15, fields, optional_extra={"type", "items", "expand"}):
         token = identifier(node["id"])
         section = identifier(node["section"])
         if token in nodes or section not in sections:
@@ -128,21 +130,34 @@ def parse(raw):
                 raise UserError("E_STRUCTURE", "泳道节点须归入已定义阶段，每个主体与阶段的交叉格至多一个节点。")
             slots.add((section, phase))
             placement[token] = phase
-        nodes[token] = (section, label(node["label"], 32))
-    sizes = Counter(section for section, _ in nodes.values())
-    if not phases and any(not 1 <= sizes[key] <= 3 for key in sections):
-        raise UserError("E_STRUCTURE", "各分区须有 1 至 3 个节点。")
+        ntype = node.get("type", "actor" if mode == "governance" else "process")
+        if ntype not in valid_types:
+            raise UserError("E_STRUCTURE", f"节点 type 无效：{ntype}（可用 {('、'.join(sorted(valid_types)))}）")
+        sub = node.get("items") or []
+        if not isinstance(sub, list) or len(sub) > 5:
+            raise UserError("E_STRUCTURE", "节点 items 须为至多 5 条的列表。")
+        items_clean = [label(str(s), 40) for s in sub]
+        nodes[token] = (section, label(node["label"], 48), ntype,
+                        {"lines": items_clean, "expand": bool(node.get("expand"))})
+    sizes = Counter(sec for sec, _l, _t, _x in nodes.values())
+    if not phases and any(not 1 <= sizes[k] <= 4 for k in sections):
+        raise UserError("E_STRUCTURE", "各分区须有 1 至 4 个节点。")
     edges = []
     seen = set()
     indexes = {section: index for index, section in enumerate(sections)}
-    for edge in items(raw, "edges", 16, {"from", "to"}, required=mode in {"layered", "swimlane"}):
+    valid_kinds = set(FS.EDGE_KINDS)
+    for edge in items(raw, "edges", 20, {"from", "to"}, required=mode in {"layered", "swimlane"},
+                      optional_extra={"label", "kind"}):
         start, end = identifier(edge["from"]), identifier(edge["to"])
         if start not in nodes or end not in nodes or start == end or (start, end) in seen:
             raise UserError("E_STRUCTURE", "连线须连接两个不同的现有节点，且同方向连线须唯一。")
         if mode == "layered" and indexes[nodes[start][0]] > indexes[nodes[end][0]]:
             raise UserError("E_STRUCTURE", "分层图不得逆序，请确认是否应采用治理框架图。")
         edge_label = label(edge["label"], 12) if "label" in edge else ""
-        edges.append((start, end, edge_label))
+        kind = edge.get("kind", "flow")
+        if kind not in valid_kinds:
+            raise UserError("E_STRUCTURE", f"连线 kind 无效：{kind}")
+        edges.append((start, end, edge_label, kind))
         seen.add((start, end))
     title = label(raw.get("title"), 64)
     source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
@@ -267,36 +282,42 @@ def draw_quadrant(plt, axes, cells, title):
 
 
 def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
-    """layered / governance 统一走 dot（缺 dot 时纯 Python 回退）的几何布局重绘。
+    """layered / governance：dot 算几何（缺 dot 回退），自定义渲染语义形状 + 类型化连线 + 图例。
 
-    nodes: {id:(section,label)}；edges: [(src,dst,label)]；sections: 有序 {id:标题}。
-    返回 (fig, ax, texts, edge_texts, meta)。
+    nodes: {id:(section,label,type,meta)}；edges: [(src,dst,label,kind)]。
+    meta: {"lines":[子条目], "expand":bool}，子条目仅 expand=True 时呈现（按需展开）。
+    返回 (fig, ax, node_text_artists, edge_text_artists, meta)。
     """
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
-    # 1) 尺寸（CJK 度量）
+    # 1) 尺寸：主标签 + 可选子条目（按需展开）
     sized = {}
-    for nid, (sec, label) in nodes.items():
-        w, h, lines = FL.node_size_in(label)
-        sized[nid] = (w, h, lines)
-    node_list = [(nid, sized[nid][2] and "".join(sized[nid][2]) or nodes[nid][1],
-                  sized[nid][0], sized[nid][1]) for nid in nodes]
-    edge_pairs = [(s, d) for s, d, _ in edges]
-    # 2) 分层：同分区同一 rank；layered 按分区序，governance 也给分区序做带状对齐
+    for nid, (sec, label, ntype, nmeta) in nodes.items():
+        sub = nmeta["lines"] if nmeta.get("expand") else None
+        w, h, lines = FS.node_size(label, sub, ntype=ntype)
+        sized[nid] = (w, h, lines, label, sub or [])
+    node_list = [(nid, "".join(sized[nid][2]), sized[nid][0], sized[nid][1]) for nid in nodes]
+    edge_pairs = [(s, d) for s, d, _l, _k in edges]
+
+    # 2) 几何布局：同分区同 rank
     sec_order = {sid: i for i, sid in enumerate(sections)}
     ranks = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
-    rankdir = "TB"
     engine = "dot"
     try:
-        lay = FL.dot_layout(node_list, edge_pairs, ranks=ranks, rankdir=rankdir)
+        lay = FL.dot_layout(node_list, edge_pairs, ranks=ranks, rankdir="TB")
     except Exception:
         lay = FL.fallback_layered(node_list, edge_pairs, ranks=ranks)
         engine = "python"
 
-    # 3) 画布与坐标（英寸，y 向下）
-    m = 0.55  # 边距，给分区标签与外框留白
-    W, H = lay["W"] + 2 * m, lay["H"] + 2 * m
+    # 3) 图例：收集本图实际用到的形状与线型
+    types_used = [t for t in FS.NODE_TYPES if any(n[2] == t for n in nodes.values())]
+    kinds_used = [k for k in FS.EDGE_KINDS if any(e[3] == k for e in edges)]
+    legend_w = 2.15 if (types_used and len(types_used) + len(kinds_used) >= 2) else 0.0
+
+    m = 0.6
+    W = lay["W"] + 2 * m + (legend_w + 0.4 if legend_w else 0)
+    H = max(lay["H"] + 2 * m, 2.4)
     pos = {k: (v[0] + m, v[1] + m, v[2], v[3]) for k, v in lay["pos"].items()}
     routes = {(s, d): [(x + m, y + m) for x, y in pts] for (s, d), pts in lay["edges"].items()}
 
@@ -305,81 +326,98 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
     ax.set(xlim=(0, W), ylim=(H, 0))
     ax.axis("off")
 
-    # 4) 分区背景带（治理图分组 / 分层带），含边界虚线域双编码
+    # 4) 分区背景带（治理分组 / 分层带），边界域虚线双编码
     if sections:
         for sid, stitle in sections.items():
-            members = [pos[nid] for nid, (sec, _l) in nodes.items() if sec == sid and nid in pos]
+            members = [pos[nid] for nid, d in nodes.items() if d[0] == sid and nid in pos]
             if not members:
                 continue
-            x0 = min(p[0] for p in members) - 0.16
-            y0 = min(p[1] for p in members) - 0.30
-            x1 = max(p[0] + p[2] for p in members) + 0.16
-            y1 = max(p[1] + p[3] for p in members) + 0.14
+            x0 = min(p[0] for p in members) - 0.18
+            y0 = min(p[1] for p in members) - 0.34
+            x1 = max(p[0] + p[2] for p in members) + 0.18
+            y1 = max(p[1] + p[3] for p in members) + 0.16
             dashed = sid in boundaries
             ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, zorder=0,
                                    facecolor="#fbfbfa" if dashed else "#f4f3ef",
                                    edgecolor="#8c8c8c" if dashed else "#d8d6cd",
-                                   linewidth=0.85 if dashed else 0.6,
+                                   linewidth=0.9 if dashed else 0.6,
                                    linestyle=(0, (4, 2.4)) if dashed else "solid"))
-            ax.text(x0 + 0.08, y0 + 0.12, stitle, ha="left", va="top", fontsize=8.4,
-                    color="#4a4a4a", zorder=1)
+            ax.text(x0 + 0.09, y0 + 0.13, stitle, ha="left", va="top", fontsize=8.4,
+                    color="#4a4a4a", fontweight="bold", zorder=1)
 
-    # 5) 节点框 + 居中多行文字
+    # 5) 语义形状节点 + 文字（主标签加粗，子条目小字）
     node_texts = []
-    for nid, (sec, label) in nodes.items():
+    box_list = []
+    for nid, (sec, label, ntype, nmeta) in nodes.items():
         if nid not in pos:
             continue
         x, y, w, h = pos[nid]
-        ax.add_patch(Rectangle((x, y), w, h, facecolor="white", edgecolor=INK,
-                               linewidth=0.9, zorder=3))
-        node_texts.append(ax.text(x + w / 2, y + h / 2, "\n".join(sized[nid][2]), ha="center",
-                                  va="center", fontsize=9.5, zorder=4, linespacing=1.12))
+        box_list.append((x, y, w, h))
+        FS.draw_node(ax, ntype, x, y, w, h, boundary=(sec in boundaries))
+        _w, _h, lines, main, sub = sized[nid]
+        # 单一文字 artist，与 box 一一对应（子条目已并入 lines 并折行）
+        node_texts.append(ax.text(x + w / 2, y + h / 2, "\n".join(lines), ha="center",
+                                  va="center", fontsize=9.3, zorder=4, linespacing=1.14))
 
-    # 收集节点文字 artist 供字号抬升与重叠反馈使用（分区标题不计入）
-    texts = list(node_texts)
-
-    # 6) 边：用 dot 折线路由，端口吸附到框边中点
+    # 6) 类型化连线（线型/箭头随 kind），dot 折线路由，端口吸附框边
     edge_texts = []
-    for s, d, lab in edges:
+    for s, d, lab, kind in edges:
         pts = routes.get((s, d))
         if not pts or s not in pos or d not in pos:
             continue
         pts = list(pts)
         pts[0] = _anchor(pts[0], pts[1], pos[s])
         pts[-1] = _anchor(pts[-1], pts[-2], pos[d])
+        cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
         shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
-        ax.add_patch(FancyArrowPatch(path=shape, arrowstyle="-|>", mutation_scale=8,
-                                     linewidth=0.82, color=INK, zorder=2))
+        ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
+                                     linewidth=lw, color=INK, linestyle=ls, zorder=2))
         if lab:
             if len(pts) >= 3:
                 lx, ly = (pts[1][0] + pts[2][0]) / 2, (pts[1][1] + pts[2][1]) / 2
             else:
                 lx, ly = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
-            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=8, zorder=5,
+            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=5,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
+
+    # 7) 图例
+    if legend_w:
+        FS.draw_legend(ax, types_used, kinds_used, W - legend_w - m + 0.1, m)
+
     meta = {"engine": engine, "canvas_in": [round(W, 2), round(H, 2)],
+            "legend": {"types": types_used, "kinds": kinds_used},
             "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
-                      for nid, v in pos.items()}}
-    return fig, ax, texts, edge_texts, meta
+                      for nid, v in pos.items()},
+            "box_list": box_list}
+    return fig, ax, node_texts, edge_texts, meta
 
 
-def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer):
-    """渲染后几何自检：节点框重叠、文字出框、文字互叠。dot 布局通常全 0；
-    非 0 则如实反馈，供交付核对提示，而非静默出乱图。"""
-    from matplotlib.patches import Rectangle
-    white = lambda c: tuple(round(v, 3) for v in c[:3]) == (1.0, 1.0, 1.0)
-    boxes = [p.get_window_extent(renderer) for p in ax.patches
-             if isinstance(p, Rectangle) and white(p.get_facecolor())]
-    b2 = [p for p in ax.patches if isinstance(p, Rectangle) and white(p.get_facecolor())]
-    be = [p.get_window_extent(renderer) for p in b2]
-    box_overlaps = sum(1 for i in range(len(be)) for j in range(i + 1, len(be)) if be[i].overlaps(be[j]))
+def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
+    """渲染后几何自检：节点框重叠、文字出框、文字互叠。形状无关——用 draw_graph 回传的
+    节点框（英寸）经 transData 转显示坐标，而非依赖 patch 类型。boxes 为 None 时退化为
+    仅文字互叠检测。"""
+    def disp_box(x, y, w, h):
+        p0 = ax.transData.transform((x, y))
+        p1 = ax.transData.transform((x + w, y + h))
+        x0, y0 = min(p0[0], p1[0]), min(p0[1], p1[1])
+        return type("B", (), {"x0": x0, "x1": max(p0[0], p1[0]),
+                              "y0": y0, "y1": max(p0[1], p1[1]),
+                              "overlaps": lambda s, o: not (s.x1 < o.x0 or o.x1 < s.x0 or s.y1 < o.y0 or o.y1 < s.y0)})()
     te = [t.get_window_extent(renderer) for t in texts]
+    box_overlaps = 0
     overflow = 0
-    for t in te:
-        cx, cy = (t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2
-        host = next((b for b in be if b.x0 <= cx <= b.x1 and b.y0 <= cy <= b.y1), None)
-        if host is None or not (host.x0 <= t.x0 and t.x1 <= host.x1 and host.y0 <= t.y0 and t.y1 <= host.y1):
-            overflow += 1
+    if boxes:
+        be = [disp_box(*b) for b in boxes]
+        box_overlaps = sum(1 for i in range(len(be)) for j in range(i + 1, len(be)) if be[i].overlaps(be[j]))
+        for t in te:
+            cx, cy = (t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2
+            host = next((b for b in be if b.x0 <= cx <= b.x1 and b.y0 <= cy <= b.y1), None)
+            tol = 8.0  # px 容差（贴边级不算溢出）
+            if host is None or not (host.x0 - tol <= t.x0 and t.x1 <= host.x1 + tol
+                                    and host.y0 - tol <= t.y0 and t.y1 <= host.y1 + tol):
+                overflow += 1
+    else:
+        overflow = 0
     text_overlaps = sum(1 for i in range(len(te)) for j in range(i + 1, len(te)) if te[i].overlaps(te[j]))
     advice = []
     if box_overlaps:
@@ -418,163 +456,101 @@ def _anchor(pt, toward, box):
     return (cx + dx * (abs(sy) / (abs(dy) + 1e-9)), cy + sy)
 
 
-def draw(plt, mode, sections, nodes, edges, boundaries=()):
-    from matplotlib.patches import FancyArrowPatch, Rectangle
-    from matplotlib.path import Path
-
-    # 每个分区只有一个节点时压缩行高，避免治理图大片留白
-    per_section = Counter(sec for sec, _ in nodes.values())
-    step = 1.55 if max(per_section.values(), default=1) > 1 else 1.12
-    height = U(step) * len(sections) + U(0.18)
-    fig, ax = plt.subplots(figsize=(8.5, height))
-    fig.subplots_adjust(left=0.012, right=0.99, top=0.985, bottom=0.025)
-    if mode == "governance":
-        fig.set_size_inches(max(8.5, 2.9 * len(sections)), max(4.1, U(step) * 3))
-    ax.set(xlim=(0, 10), ylim=(height, 0))
-    ax.axis("off")
-    positions = {}
-    texts = []
-    for row, (section, title) in enumerate(sections.items()):
-        top = row * U(step) + U(0.25)
-        if section in boundaries:
-            # 域外主体／制度边界：虚线框 + 更浅底色，与域内实线框形成双编码
-            ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96),
-                                   facecolor="#fbfbfa", edgecolor="#8c8c8c",
-                                   linewidth=0.85, linestyle=(0, (4, 2.4))))
-        else:
-            ax.add_patch(Rectangle((U(0.12), top), U(8.98), U(0.96), facecolor="#f4f3ef",
-                                   edgecolor="#d5d3cc", linewidth=0.65))
-        ax.text(U(0.35), top + U(0.48), wrap_node(title), ha="left", va="center", fontsize=9)
-        section_nodes = [token for token, data in nodes.items() if data[0] == section]
-        for column, token in enumerate(section_nodes):
-            x = U(2.92) + column * U(2.10) + U(3 - len(section_nodes)) * U(1.05)
-            y = top + U(0.48)
-            positions[token] = (x, y, row)
-            ax.add_patch(Rectangle((x - U(0.90), y - U(0.36)), U(1.80), U(0.72), facecolor="white",
-                                   edgecolor=INK, linewidth=0.83, zorder=3))
-            texts.append(ax.text(x, y, wrap_node(nodes[token][1]), ha="center", va="center",
-                                 fontsize=9.5, zorder=4, linespacing=1.06))
-
-    ports = []
-    for start, end, _ in edges:
-        row_s, row_t = positions[start][2], positions[end][2]
-        direction = 1 if row_t > row_s else -1
-        ports.append(((start, direction), (end, direction if row_s == row_t else -direction)))
-    active = Counter(port for pair in ports for port in pair)
-    used = Counter()
-    edge_texts = []
-    for index, ((start, end, edge_label), (source_port, target_port)) in enumerate(zip(edges, ports)):
-        sx, sy, row_s = positions[start]
-        tx, ty, row_t = positions[end]
-        sx += U(1.25) * ((used[source_port] + 1) / (active[source_port] + 1) - 0.5)
-        tx += U(1.25) * ((used[target_port] + 1) / (active[target_port] + 1) - 0.5)
-        used[source_port] += 1
-        used[target_port] += 1
-        offset = U(0.43) + U(0.30) * (index + 1) / (len(edges) + 1)
-        direction, end_direction = source_port[1], target_port[1]
-        start_point = (sx, sy + direction * U(0.36))
-        end_point = (tx, ty + end_direction * U(0.36))
-        gap_a = sy + direction * offset
-        gap_b = ty + end_direction * offset
-        if abs(row_t - row_s) <= 1:
-            points = [start_point, (sx, gap_a), (tx, gap_a), end_point]
-        else:
-            rail = U(9.20) + U(0.64) * (index + 1) / (len(edges) + 1)
-            points = [start_point, (sx, gap_a), (rail, gap_a), (rail, gap_b), (tx, gap_b), end_point]
-        shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
-        ax.add_patch(FancyArrowPatch(path=shape, arrowstyle="-|>", mutation_scale=8,
-                                     linewidth=0.82, color=INK, zorder=2))
-        if edge_label:
-            before, after = (points[1], points[2]) if abs(row_t - row_s) <= 1 else (points[-3], points[-2])
-            wide = abs(before[0] - after[0]) > U(0.5)
-            x = (before[0] + after[0]) / 2 if wide else before[0] + U(0.12)
-            edge_texts.append(ax.text(x, before[1], edge_label, ha="center" if wide else "left",
-                                      va="center", fontsize=8, zorder=5,
-                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1}))
-    return fig, ax, texts, edge_texts
-
-
 def draw_swimlane(plt, sections, nodes, edges, phases, placement):
-    """角色(行) × 阶段(列) 泳道，按文字度量自适应列宽/行高，避免标签溢出与画布溢出。"""
+    """角色(行)×阶段(列) 泳道流程：语义形状 + 序号 + 类型化连线(含回流) + 图例。"""
     from matplotlib.patches import FancyArrowPatch, Rectangle
     from matplotlib.path import Path
 
-    sized = {nid: FL.node_size_in(label) for nid, (role, label) in nodes.items()}
-    role_order = list(sections)
-    phase_order = list(phases)
-    label_col_w = 1.30                     # 角色标签列
-    gutter, vpad = 0.28, 0.22
-    # 列宽 = max(该列节点宽, 阶段标题宽)
+    # 序号：按阶段→角色行列顺序
+    order = [n for ph in phases for n in nodes if placement.get(n) == ph]
+    num = {n: (chr(0x2460 + i) if i < 20 else str(i + 1)) for i, n in enumerate(order)}
+    sized = {}
+    for nid, (role, label, ntype, nmeta) in nodes.items():
+        sub = nmeta["lines"] if nmeta.get("expand") else None
+        w, h, lines = FS.node_size(f"{num.get(nid,'')} {label}", sub, ntype=ntype)
+        sized[nid] = (w, h, lines)
+    role_order, phase_order = list(sections), list(phases)
+    label_col_w, gutter, vpad, header_h = 1.20, 0.34, 0.26, 0.52
     col_w = {}
     for ph in phase_order:
-        member_w = [sized[n][0] for n, (r, l) in nodes.items() if placement.get(n) == ph] or [0.9]
-        col_w[ph] = max(max(member_w), FL.text_w_pt(phases[ph], 9) / FL.PT_PER_IN + 0.2)
-    # 行高 = max(该行节点高, 0.6)
+        mw = [sized[n][0] for n, (r, l, t, x) in nodes.items() if placement.get(n) == ph] or [1.1]
+        col_w[ph] = max(max(mw), FS.FL.text_w_pt(phases[ph], 9) / FS.FL.PT_PER_IN + 0.2)
     row_h = {}
     for role in role_order:
-        member_h = [sized[n][1] for n, (r, l) in nodes.items() if r == role] or [0.5]
-        row_h[role] = max(max(member_h), 0.56)
-    header_h = 0.5
-    grid_x0 = label_col_w + 0.12
+        mh = [sized[n][1] for n, (r, l, t, x) in nodes.items() if r == role] or [0.6]
+        row_h[role] = max(max(mh), 0.62)
+
+    legend_types = sorted({n[2] for n in nodes.values()}, key=list(FS.NODE_TYPES).index)
+    legend_kinds = sorted({e[3] for e in edges}, key=list(FS.EDGE_KINDS).index)
+    legend_w = 2.1 if len(legend_types) + len(legend_kinds) >= 3 else 0.0
+
+    grid_x0 = label_col_w + 0.14
     col_x, acc = {}, grid_x0
     for ph in phase_order:
         col_x[ph] = acc + col_w[ph] / 2
         acc += col_w[ph] + gutter
-    W = acc + 0.12
-    row_y, accy = {}, header_h + 0.28
+    W = acc + 0.14 + (legend_w + 0.3 if legend_w else 0)
+    row_y, accy = {}, header_h + 0.30
     for role in role_order:
         row_y[role] = accy + row_h[role] / 2
         accy += row_h[role] + vpad
-    H = accy + 0.12
+    H = max(accy + 0.14, 2.2)
 
     fig, ax = plt.subplots(figsize=(W, H))
     fig.subplots_adjust(left=0.012, right=0.988, top=0.988, bottom=0.012)
     ax.set(xlim=(0, W), ylim=(H, 0))
     ax.axis("off")
-    # 表头带
-    ax.add_patch(Rectangle((0.06, 0.12), W - 0.18, header_h - 0.06, facecolor="#deddd6", edgecolor="none"))
-    ax.text(0.16, 0.12 + (header_h - 0.06) / 2, "实施主体", ha="left", va="center", fontsize=8.6)
+    grid_w = acc - 0.02
+    ax.add_patch(Rectangle((0.06, 0.12), grid_w, header_h - 0.06, facecolor="#deddd6", edgecolor="none"))
+    ax.text(0.16, 0.12 + (header_h - 0.06) / 2, "角色＼阶段", ha="left", va="center", fontsize=8.2)
     for ph in phase_order:
-        ax.text(col_x[ph], 0.12 + (header_h - 0.06) / 2, "\n".join(FL.wrap_label(phases[ph], col_w[ph] * FL.PT_PER_IN - 12, 9)),
-                ha="center", va="center", fontsize=8.6)
-    # 行带 + 分隔
+        ax.text(col_x[ph], 0.12 + (header_h - 0.06) / 2,
+                "\n".join(FS.smart_wrap(phases[ph], col_w[ph] * FS.FL.PT_PER_IN - 12, 8.8)),
+                ha="center", va="center", fontsize=8.8, fontweight="bold")
     for role in role_order:
         y0 = row_y[role] - row_h[role] / 2 - vpad / 2
-        ax.add_patch(Rectangle((0.06, y0), W - 0.18, row_h[role] + vpad, facecolor="#f5f4f0", edgecolor="none", zorder=0))
-        ax.text(0.16, row_y[role], "\n".join(FL.wrap_label(sections[role], label_col_w * FL.PT_PER_IN - 12, 9)),
-                ha="left", va="center", fontsize=8.4, color="#4a4a4a", zorder=1)
+        ax.add_patch(Rectangle((0.06, y0), grid_w, row_h[role] + vpad, facecolor="#f5f4f0", edgecolor="none", zorder=0))
+        ax.text(0.16, row_y[role], "\n".join(FS.smart_wrap(sections[role], label_col_w * FS.FL.PT_PER_IN - 14, 8.6)),
+                ha="left", va="center", fontsize=8.4, color="#4a4a4a", fontweight="bold", zorder=1)
     for ph in phase_order[1:]:
         xline = col_x[ph] - col_w[ph] / 2 - gutter / 2
         ax.plot((xline, xline), (header_h + 0.06, H - 0.12), linestyle=":", color="#c5c3bc", linewidth=0.6, zorder=1)
 
-    positions, texts, edge_texts = {}, [], []
-    for nid, (role, label) in nodes.items():
+    positions, texts = {}, []
+    for nid, (role, label, ntype, nmeta) in nodes.items():
         cx, cy = col_x[placement[nid]], row_y[role]
         w, h, lines = sized[nid]
-        ax.add_patch(Rectangle((cx - w / 2, cy - h / 2), w, h, facecolor="white", edgecolor=INK,
-                               linewidth=0.85, zorder=3))
-        texts.append(ax.text(cx, cy, "\n".join(lines), ha="center", va="center", fontsize=9.5, zorder=4,
+        FS.draw_node(ax, ntype, cx - w / 2, cy - h / 2, w, h)
+        texts.append(ax.text(cx, cy, "\n".join(lines), ha="center", va="center", fontsize=9.2, zorder=4,
                              linespacing=1.12))
         positions[nid] = (cx, cy, w, h)
 
-    for start, end, lab in edges:
+    edge_texts = []
+    for start, end, lab, kind in edges:
         sx, sy, sw, sh = positions[start]
         tx, ty, tw, th = positions[end]
         back = tx < sx
-        sp = (sx + (sw / 2 if not back else -sw / 2), sy)
-        tp = (tx + (-tw / 2 if not back else tw / 2), ty)
-        if abs(sy - ty) < 1e-6:
-            points = [sp, tp]
+        cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
+        if back or abs(sy - ty) > 1e-6:
+            # 回流或跨行：走上下通道，避免压线
+            lane = -0.16 if back else 0
+            sy2, ty2 = sy + lane, ty + lane
+            mx = (sx + tx) / 2
+            points = [(sx, sy - sh / 2 if lane else sy), (sx, sy2 - 0.18), (tx, ty2 - 0.18), (tx, ty - th / 2 if lane else ty)]
         else:
-            midx = (sp[0] + tp[0]) / 2
-            points = [sp, (midx, sy), (midx, ty), tp]
+            points = [(sx + sw / 2, sy), (tx - tw / 2, ty)]
         shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
-        ax.add_patch(FancyArrowPatch(path=shape, arrowstyle="-|>", mutation_scale=8, color=INK,
-                                     linewidth=0.85, linestyle="--" if back else "-", zorder=2))
+        ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9, color=INK,
+                                     linewidth=lw, linestyle=ls, zorder=2))
         if lab:
-            lx, ly = (points[0][0] + points[-1][0]) / 2, (sy + ty) / 2 if len(points) == 2 else points[1][1]
-            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=8, zorder=5,
+            if len(points) == 2:
+                lx, ly = (points[0][0] + points[1][0]) / 2, (sy + ty) / 2 - 0.12
+            else:
+                lx, ly = (points[1][0] + points[2][0]) / 2, points[1][1]
+            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=5,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.9}))
+    if legend_w:
+        FS.draw_legend(ax, legend_types, legend_kinds, W - legend_w - 0.15, 0.2)
     return fig, ax, texts, edge_texts
 
 
@@ -674,7 +650,7 @@ def main():
                 renderer = fig.canvas.get_renderer()
 
             if mode in ("layered", "governance", "swimlane"):
-                layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer)
+                layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
             else:
                 layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)
 
@@ -695,7 +671,7 @@ def main():
             if shrink < 1.0:
                 # 回收后重算反馈，确保如实
                 if mode in ("layered", "governance", "swimlane"):
-                    layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer)
+                    layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
                 else:
                     layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)
             if layout_feedback.get("advice"):
@@ -738,8 +714,9 @@ def main():
                     "nodes": len(nodes), "edges": len(edges), "description": description,
                 "boundaries": sorted(boundaries),
                     "relations": [{"from": start, "to": end,
-                                   **({"label": relation} if relation else {})}
-                                  for start, end, relation in edges],
+                                   **({"label": relation} if relation else {}),
+                                   **({"kind": kind} if kind != "flow" else {})}
+                                  for start, end, relation, kind in edges],
                       "text_status": "待补依据" if source == "【待补依据】" else "待人工复核",
                       "text_overrides_applied": summary_fw}
                 if graph_meta:
@@ -755,7 +732,7 @@ def main():
                     manifest["phases"] = list(phases.values())
                     manifest["placements"] = {
                         node: {"role": sections[sec], "phase": phases[placement[node]]}
-                        for node, (sec, _text) in nodes.items()}
+                        for node, (sec, _text, _t, _x) in nodes.items()}
                 if self_check_info:
                     manifest["self_check"] = self_check_info
                 (destination / "framework_summary.json").write_text(

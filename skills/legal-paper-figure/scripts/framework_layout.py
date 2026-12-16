@@ -21,10 +21,10 @@ def has_dot():
 
 # ---------- 文字度量（CJK 全角近似） ----------
 def char_w(ch, font_pt=9.5):
-    """单字符近似宽度（pt）。CJK 及全角标点按整字宽，其余按半宽。"""
+    """单字符近似宽度（pt）。CJK 及全角标点按整字宽（实测约 1.24em，留足），其余按半宽。"""
     if unicodedata.east_asian_width(ch) in ("F", "W"):
-        return font_pt * 1.0
-    return font_pt * 0.55
+        return font_pt * 1.36
+    return font_pt * 0.6
 
 
 def text_w_pt(text, font_pt=9.5):
