@@ -432,8 +432,14 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
                                      linewidth=lw, color=INK, linestyle=ls, zorder=5))
         edges_drawn += 1
         if lab:
-            lx, ly = (points[1][0] + points[2][0]) / 2, points[1][1]
-            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=6,
+            (ax1, ay1), (bx1, by1) = points[1], points[2]
+            if abs(ax1 - bx1) < 0.15:                      # 近似竖直段：标签放线侧
+                lx, ly = ax1 + 0.10, (ay1 + by1) / 2 if ay1 != by1 else (sy + dy) / 2
+                ha = "left"
+            else:                                          # 水平段：标签放上方中点
+                lx, ly = (ax1 + bx1) / 2, (ay1 + by1) / 2 - 0.11
+                ha = "center"
+            edge_texts.append(ax.text(lx, ly, lab, ha=ha, va="center", fontsize=7.8, zorder=6,
                                       bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
 
     # 7) 图例
@@ -582,29 +588,49 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
         positions[nid] = (cx, cy, w, h)
 
     edge_texts = []
+    # 沟槽坐标：列间空沟（竖向通道）、行间空沟（横向通道）——保证不穿方框
+    ph_idx = {ph: i for i, ph in enumerate(phase_order)}
+    def col_gutter_right(ph):      # 该列右侧沟槽 x
+        i = ph_idx[ph]
+        return col_x[ph] + col_w[ph] / 2 + gutter / 2 if i < len(phase_order) - 1 else col_x[ph] + col_w[ph] / 2 + gutter / 2
+    def col_gutter_left(ph):
+        i = ph_idx[ph]
+        return col_x[ph] - col_w[ph] / 2 - gutter / 2
+    def row_gutter(role, side):    # 某行上/下方沟槽 y
+        i = role_order.index(role)
+        if side == "above":
+            return row_y[role] - row_h[role] / 2 - vpad / 2 if i > 0 else header_h + 0.10
+        return row_y[role] + row_h[role] / 2 + vpad / 2 if i < len(role_order) - 1 else H - 0.10
+
     for start, end, lab, kind in edges:
         sx, sy, sw, sh = positions[start]
         tx, ty, tw, th = positions[end]
-        back = tx < sx
+        s_ph, e_ph = placement[start], placement[end]
+        rs, rt = role_order.index(nodes[start][0]), role_order.index(nodes[end][0])
         cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
-        if back or abs(sy - ty) > 1e-6:
-            # 回流或跨行：走上下通道，避免压线
-            lane = -0.16 if back else 0
-            sy2, ty2 = sy + lane, ty + lane
-            mx = (sx + tx) / 2
-            points = [(sx, sy - sh / 2 if lane else sy), (sx, sy2 - 0.18), (tx, ty2 - 0.18), (tx, ty - th / 2 if lane else ty)]
-        else:
-            points = [(sx + sw / 2, sy), (tx - tw / 2, ty)]
-        shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
+        forward = ph_idx[e_ph] >= ph_idx[s_ph]
+        if forward:
+            gx = col_gutter_right(s_ph)
+            gy = row_gutter(nodes[end][0], "above") if rt >= rs else row_gutter(nodes[start][0], "below")
+            points = [(sx + sw / 2, sy), (gx, sy), (gx, gy), (tx, gy), (tx, ty - th / 2)]
+            lab_x, lab_y = gx + 0.04, (sy + gy) / 2 if sy != gy else gy - 0.10
+        else:  # 回流：走下方沟槽
+            gx = col_gutter_left(s_ph)
+            gy = row_gutter(nodes[start][0], "below")
+            points = [(sx - sw / 2, sy), (gx, sy), (gx, gy), (tx, gy), (tx, ty + th / 2)]
+            lab_x, lab_y = gx - 0.04, (sy + gy) / 2
+            arrow = "-|>"
+        # 去掉重复点，避免退化
+        pts = [points[0]]
+        for p in points[1:]:
+            if abs(p[0] - pts[-1][0]) > 1e-6 or abs(p[1] - pts[-1][1]) > 1e-6:
+                pts.append(p)
+        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9, color=INK,
                                      linewidth=lw, linestyle=ls, zorder=2))
         if lab:
-            if len(points) == 2:
-                lx, ly = (points[0][0] + points[1][0]) / 2, (sy + ty) / 2 - 0.12
-            else:
-                lx, ly = (points[1][0] + points[2][0]) / 2, points[1][1]
-            edge_texts.append(ax.text(lx, ly, lab, ha="center", va="center", fontsize=7.8, zorder=5,
-                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.9}))
+            edge_texts.append(ax.text(lab_x, lab_y, lab, ha="left", va="center", fontsize=7.6, zorder=6,
+                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
     if legend_w:
         FS.draw_legend(ax, legend_types, legend_kinds, W - legend_w - 0.15, 0.2)
     return fig, ax, texts, edge_texts
