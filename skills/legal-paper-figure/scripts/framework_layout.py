@@ -61,7 +61,7 @@ def node_size_in(label, font_pt=9.5, max_w_pt=72.0, pad_x=10.0, pad_y=8.0, line_
 def _dot_source(nodes, edges, ranks=None, rankdir="TB", sep="0.5", nodesep="0.16", ranksep="0.45"):
     """nodes: [(id,label,w_in,h_in)]; edges: [(src,dst)]; ranks: {id:rank层号} 或 None。"""
     L = ["digraph G {",
-         f'  graph[rankdir={rankdir}, splines=polyline, nodesep={nodesep}, ranksep={ranksep}, sep="{sep}"];',
+         f'  graph[rankdir={rankdir}, splines=ortho, nodesep={nodesep}, ranksep={ranksep}, sep="{sep}"];',
          "  node[shape=box, label=\"\"];"]
     for nid, _lab, w, h in nodes:
         L.append(f'  "{nid}"[width={w:.3f}, height={h:.3f}];')
@@ -124,7 +124,22 @@ def dot_layout(nodes, edges, ranks=None, rankdir="TB", timeout=8):
     for e in data.get("edges", []):
         tail = data["objects"][e["tail"]]["name"]
         head = data["objects"][e["head"]]["name"]
-        pts = [((px - x0) / PT_PER_IN - minx, (y1 - py) / PT_PER_IN - miny) for px, py in e.get("points", [])]
+        raw = e.get("pos") or ""
+        # graphviz pos 折线："e,x,y  x1,y1  x2,y2 ..."（首段带 e,/p, 前缀）
+        pts = []
+        for tk in raw.split():
+            if tk[:2] in ("e,", "p,"):
+                tk = tk[2:]
+            elif tk[:1].isalpha() and "," in tk:
+                tk = tk.split(",", 1)[1]
+            if "," in tk:
+                sp = tk.split(",")
+                try:
+                    ax_pt, ay_pt = float(sp[0]), float(sp[1])
+                except ValueError:
+                    continue
+                # 与节点同一归一化：绝对英寸 - 原点平移 - minx/miny
+                pts.append(((ax_pt - x0) / PT_PER_IN - minx, (y1 - ay_pt) / PT_PER_IN - miny))
         edge_routes[(tail, head)] = pts
     # 画布尺寸含边距
     maxr = max((p[0] + p[2] for p in pos.values()), default=1.0)

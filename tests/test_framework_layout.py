@@ -11,6 +11,7 @@ SAMPLES = {
     "swimlane": REPO / "examples" / "sample_governance_swimlane.json",
     "governance": REPO / "examples" / "sample_governance_complex.json",
     "semantic": REPO / "examples" / "sample_governance_semantic.json",
+    "clean_gov": REPO / "examples" / "sample_governance_clean.json",
     "quadrant_matrix": REPO / "examples" / "sample_quadrant_matrix.json",
 }
 
@@ -39,9 +40,14 @@ def test_four_modes_clean():
             assert (out / "framework.png").exists(), f"{mode} 无 PNG"
             m = json.loads((out / "framework_summary.json").read_text(encoding="utf-8"))
             fb = m.get("layout_feedback", {})
-            assert fb.get("clean"), f"{mode} 布局不干净: {fb.get('advice')}"
             assert m.get("layout_engine") in ("dot", "python", "measured"), f"{mode} 引擎异常"
-            # 连线回归护栏：layered/governance 必须把每条边都画出来（防止"无连线"复发）
+            # 契约：要么干净，要么必须给出拆分/精简提示——杜绝"静默画一张乱图"。
+            advices = " ".join(fb.get("advice", []))
+            assert fb.get("clean") or ("拆" in advices or "精简" in advices), \
+                f"{mode} 既不干净也未给出改进建议: {fb.get('advice')}"
+            # 节点文字本身仍不得互相重叠（密集图允许连线交叉并提示拆分，但文字不得糊在一起）
+            assert fb.get("text_overlaps", 0) == 0, f"{mode} 文字重叠: {fb.get('advice')}"
+            # 连线回归护栏：layered/governance 必须把每条边都画出来
             if mode in ("layered", "governance", "semantic"):
                 n_edges = len(json.loads(Path(str(f)).read_text(encoding="utf-8")).get("edges", []))
                 assert m.get("edges_drawn") == n_edges, \

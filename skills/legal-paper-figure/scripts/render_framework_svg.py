@@ -426,16 +426,25 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
                                   va="center", fontsize=9.4 if ntype == "decision" else 10.2,
                                   zorder=4, linespacing=1.14))
 
-    # 6) 类型化连线：自研正交路由（只用 dot 的节点坐标，边按框锚点走折线，稳定可见）
+    # 6) 类型化连线：主路径用 graphviz 原生路由（同源天然共点分叉、已最小化交叉）；
+    #    无 dot 时回退到自研主干扇出路由。routes 来自 dot 的 pos 折线（英寸，已对齐节点）。
     edge_texts = []
     edges_drawn = 0
+    edge_polys = {}
     sec_rank = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
-    # 预先把每条正向边按其跨越的"层间隙"分组，组内分配不同水平车道，避免共线交叉
-    gap_total, gap_seq = Counter(), Counter()
+    from collections import defaultdict
+    out_by = defaultdict(list)
     for s, d, _l, _k in edges:
-        rs, rd = sec_rank[s], sec_rank[d]
-        if rd > rs:
-            gap_total[(rs, rd)] += 1
+        if s in pos and d in pos:
+            out_by[s].append(d)
+    bus_y = {}
+    rank_srcs = defaultdict(list)
+    for s in out_by:
+        rank_srcs[sec_rank[s]].append(s)
+    for _rk, srcs in rank_srcs.items():
+        for k, s in enumerate(sorted(srcs, key=lambda n: pos[n][0])):
+            bus_y[s] = pos[s][1] + pos[s][3] + 0.16 + k * 0.09
+
     for s, d, lab, kind in edges:
         if s not in pos or d not in pos:
             continue
@@ -443,34 +452,46 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         dx, dy, dw, dh = pos[d]
         rs, rd = sec_rank[s], sec_rank[d]
         cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
-        if rd > rs:                       # 正向：下→上，车道分散
-            sp = (sx + sw / 2, sy + sh)
-            tp = (dx + dw / 2, dy)
-            i = gap_seq[(rs, rd)]; gap_seq[(rs, rd)] += 1
-            span = max(dy - (sy + sh), 0.2)
-            frac = 0.5 + (i - (gap_total[(rs, rd)] - 1) / 2) * 0.11
-            frac = min(0.72, max(0.28, frac))
-            midy = (sy + sh) + span * frac
-            points = [sp, (sp[0], midy), (tp[0], midy), tp]
-        elif rd < rs:                     # 回流/逆向：走右侧通道
+        dot_pts = routes.get((s, d)) or routes.get((d, s))
+        if engine == "dot" and dot_pts and len(dot_pts) >= 2:
+            # graphviz 原生折线；首末吸附到框沿，方向以 dot 为准（必要时反转）
+            pts = list(dot_pts)
+            if (pts[0][0] - (sx + sw / 2)) ** 2 + (pts[0][1] - (sy + sh / 2)) ** 2 > \
+               (pts[-1][0] - (sx + sw / 2)) ** 2 + (pts[-1][1] - (sy + sh / 2)) ** 2:
+                pts = pts[::-1]
+            pts[0] = _anchor(pts[0], pts[1], pos[s]) if len(pts) > 1 else pts[0]
+            pts[-1] = _anchor(pts[-1], pts[-2], pos[d]) if len(pts) > 1 else pts[-1]
+        elif rd > rs:                       # 兜底正向：同源共干，末端分叉
+            ex, ey = sx + sw / 2, sy + sh
+            txp, typ = dx + dw / 2, dy
+            by = max(min(bus_y.get(s, ey + 0.16), typ - 0.06), ey + 0.06)
+            pts = [(ex, ey), (ex, by), (txp, by), (txp, typ)]
+        elif rd < rs:                       # 兜底回流
             sp = (sx + sw, sy + sh / 2)
             tp = (dx + dw, dy + dh / 2)
             rail = max(sx + sw, dx + dw) + 0.34
-            points = [sp, (rail, sp[1]), (rail, tp[1]), tp]
+            pts = [sp, (rail, sp[1]), (rail, tp[1]), tp]
             arrow = "-|>"
-        else:                             # 同分区/同层：横向带弧
+        else:                               # 兜底同层横向带弧
             sp = (sx + sw, sy + sh / 2)
             tp = (dx, dy + dh / 2)
             if tp[0] < sp[0]:
                 sp, tp = (sx, sy + sh / 2), (dx + dw, dy + dh / 2)
             my = min(sp[1], tp[1]) - 0.22
-            points = [sp, (sp[0], my), (tp[0], my), tp]
-        shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
+            pts = [sp, (sp[0], my), (tp[0], my), tp]
+        # 去掉重复点，避免退化短线
+        clean = [pts[0]]
+        for p in pts[1:]:
+            if abs(p[0] - clean[-1][0]) > 1e-4 or abs(p[1] - clean[-1][1]) > 1e-4:
+                clean.append(p)
+        pts = clean
+        edge_polys[(s, d)] = pts
+        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
                                      linewidth=lw, color=INK, linestyle=ls, zorder=5))
         edges_drawn += 1
         if lab:
-            lx, ly, ha = _place_edge_label(ax, points, lab, list(pos.values()), None, W, H)
+            lx, ly, ha = _place_edge_label(ax, pts, lab, list(pos.values()), None, W, H)
             lx = max(0.25, min(W - 0.25, lx)); ly = max(0.22, min(H - 0.22, ly))
             _t = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=8.6, zorder=6)
             _t.set_path_effects([_PE.withStroke(linewidth=2.6, foreground="white")])
@@ -484,8 +505,26 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
             "legend": {"types": types_used, "kinds": kinds_used},
             "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
                       for nid, v in pos.items()},
-            "box_list": box_list, "edges_drawn": edges_drawn}
+            "box_list": box_list, "edges_drawn": edges_drawn,
+            "edge_crossings": _count_edge_crossings(edge_polys)}
     return fig, ax, node_texts, edge_texts, meta
+
+
+def _count_edge_crossings(edge_polys):
+    """统计不同边折线之间的相交对数（共享端点的相邻边不计），作为"该图是否适合单栏一张"的客观指标。"""
+    def ccw(A, B, C): return (C[1]-A[1])*(B[0]-A[0]) - (B[1]-A[1])*(C[0]-A[0])
+    def seg_hit(p1, p2, p3, p4):
+        return ccw(p1, p3, p4)*ccw(p2, p3, p4) < 0 and ccw(p1, p2, p3)*ccw(p1, p2, p4) < 0
+    keys = list(edge_polys.keys())
+    crossed = set()
+    for a in range(len(keys)):
+        for b in range(a+1, len(keys)):
+            pa, pb = edge_polys[keys[a]], edge_polys[keys[b]]
+            hit = any(seg_hit(pa[i], pa[i+1], pb[j], pb[j+1])
+                      for i in range(len(pa)-1) for j in range(len(pb)-1))
+            if hit:
+                crossed.add((keys[a], keys[b]))
+    return len(crossed)
 
 
 def _fit_framework_to_width(fig, target_mm):
@@ -890,6 +929,13 @@ def main():
             # 有效字号受"版宽/文本量"物理约束：过低不靠硬抬字号（会造成重叠），而是如实提示
             ps_note = print_size_report(fig, args.print_width_mm)
             eff = ps_note.get("min_font_pt_at_target")
+            if (graph_meta or {}).get("edge_crossings") is not None:
+                layout_feedback["edge_crossings"] = graph_meta["edge_crossings"]
+                if graph_meta["edge_crossings"] >= 3:
+                    layout_feedback["clean"] = False
+                    layout_feedback["advice"].append(
+                        f"连线交叉 {graph_meta['edge_crossings']} 处：该结构过于网状，单栏一张难画清晰；"
+                        "建议拆为多张子图、减少跨组连线，或改用对照表。")
             if eff is not None and args.min_font_pt > 0 and eff < args.min_font_pt:
                 note = (f"{args.print_width_mm:g}mm 版芯下有效字号约 {eff}pt，低于 {args.min_font_pt:g}pt："
                         "框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、"
