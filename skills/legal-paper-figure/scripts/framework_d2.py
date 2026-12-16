@@ -93,8 +93,8 @@ def build_d2(mode, sections, nodes, edges, boundaries, title="", direction="down
             if not members:
                 continue
             dashed = sid in boundaries
-            open_attr = " { style: { stroke-dash: 4; }" if dashed else " {"
-            L.append("  %s: %s%s" % (_q(sid), _q(stitle), open_attr))
+            cstyle = "font-size: 16; bold: true;" + (" stroke-dash: 4;" if dashed else "")
+            L.append("  %s: %s { style: { %s }" % (_q(sid), _q(stitle), cstyle))
             for nid, (lab, ty, me) in members:
                 fqid[nid] = '%s.%s' % (_q(sid), _q(nid))
                 L.append("    %s: %s %s" % (_q(nid), _q(_label_text(lab, me)), _style_inline(ty)))
@@ -123,11 +123,26 @@ def build_d2(mode, sections, nodes, edges, boundaries, title="", direction="down
     return "\n".join(L) + "\n"
 
 
-def render(d2_src, out_dir, basename="framework", scale=2, timeout=25):
-    """调用 d2 渲染 SVG + PNG（layout=elk）。返回 {ok, svg, png, error}。"""
+DEFAULT_ELK_FLAGS = (
+    "--elk-nodeNode=60",                # 同层节点最小水平间距（默认 20 → 60，缓解拥挤）
+    "--elk-nodeNodeBetweenLayers=120",  # 层间垂直间距（默认 70 → 120，强化层级带与标签避让）
+    "--elk-edgeEdge=30",                # 同层平行边间距（默认 10 → 30，复杂图不再挤叠）
+    "--elk-edgeNode=50",                # 边-节点最小间隙（默认 40 → 50）
+    "--elk-edgeEdgeBetweenLayers=60",   # 跨层平行边间距
+    "--elk-feedbackEdges=true",         # 回边（如"退回补正"）绕主流程走 → 不穿主体、不制造长折返
+    "--elk-mergeEdges=true",            # 同一对节点多边共用端点 → 减交叉、防标签拥挤
+    "--elk-padding=[top=30,left=30,bottom=30,right=30]",  # 容器内边距（默认 50 → 30，更紧凑）
+)
+
+
+def render(d2_src, out_dir, basename="framework", scale=2, timeout=25,
+           elk_flags=None):
+    """调用 d2 渲染 SVG + PNG（layout=elk）。返回 {ok, svg, png, error}。
+    elk_flags 覆盖默认（None=DEFAULT_ELK_FLAGS；空 tuple=不加）。"""
     from pathlib import Path
     if not has_d2():
         return {"ok": False, "error": "no_d2"}
+    flags = list(DEFAULT_ELK_FLAGS if elk_flags is None else elk_flags)
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     d2f = out_dir / (basename + ".d2")
     d2f.write_text(d2_src, encoding="utf-8")
@@ -135,13 +150,13 @@ def render(d2_src, out_dir, basename="framework", scale=2, timeout=25):
     png = out_dir / (basename + ".png")
     try:
         r1 = subprocess.run(["d2", str(d2f), str(svg), "--layout", "elk",
-                             "--theme", str(D2_THEME), "--pad", "24"],
+                             "--theme", str(D2_THEME), "--pad", "24"] + flags,
                             capture_output=True, text=True, timeout=timeout)
         if r1.returncode != 0:
             return {"ok": False, "error": (r1.stderr or r1.stdout).strip()[:300]}
         r2 = subprocess.run(["d2", str(d2f), str(png), "--layout", "elk",
                              "--theme", str(D2_THEME), "--pad", "24",
-                             "--scale", str(scale)],
+                             "--scale", str(scale)] + flags,
                             capture_output=True, text=True, timeout=timeout)
         return {"ok": True, "svg": svg, "png": png if r2.returncode == 0 else None,
                 "png_err": (r2.stderr.strip()[:200] if r2.returncode else "")}
