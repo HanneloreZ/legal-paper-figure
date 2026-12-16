@@ -12,7 +12,7 @@
 """
 import os
 
-from render_empirical_chart import CJK_STYLE_PRESETS, INK
+from render_empirical_chart import CJK_STYLE_PRESETS, INK, _ensure_regular_songti_ttf
 
 MM_PER_IN = 25.4
 
@@ -48,6 +48,12 @@ class _Measurer:
     def __init__(self, cjk_style):
         self.ft = None
         self.cache = {}
+        # v9 规格1：先解包 macOS Songti.ttc 的 Regular/Bold 子字体并重注册，
+        # 使后续 findfont 命中真常规体而非 .ttc index0 的 Black 面。
+        try:
+            _ensure_regular_songti_ttf()
+        except Exception:
+            pass
         try:
             from matplotlib import font_manager as fm
             from matplotlib.ft2font import FT2Font
@@ -588,7 +594,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
         arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
                               linewidth=est["lw"], color=est["color"],
-                              linestyle=est["ls"], zorder=5, shrinkA=0, shrinkB=0)
+                              linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
+                              shrinkA=0, shrinkB=0)
         arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
                               PE.Normal()])
         ax.add_patch(arr)
@@ -655,6 +662,42 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 best = next((c for c in cands if all(abs(c - fx) >= 6.0 for fx in forbidden)),
                             max(cands, key=lambda c: min((abs(c - fx) for fx in forbidden), default=99.0)))
                 enter_x[(s, d)] = best
+
+    # —— v9 规格2.1：近垂直跨区边强制拉直（根治 授权/制定 的微 Z 短折弯）——
+    # 端口分离与全局防冲突之后、画边之前：若源框与目标框存在安全水平重叠区，
+    # 且其原出/入端口本就接近（≤14mm），则在重叠区内按 1mm 步长挑一个与其它
+    # 端口≥6mm、且从源框底垂直下探到目标框顶全程无碰撞的通道 x，令出=入=x →
+    # 画边循环走 2 点纯垂直直线，标签自动落到竖线中点右侧，不再挤在短折弯里。
+    for (s, d, lab, kind) in fwd_edges:
+        if s not in pos or d not in pos or node_sec[d] <= node_sec[s]:
+            continue
+        if (s, d) not in exit_x or (s, d) not in enter_x:
+            continue
+        sx, sy, sw, sh = pos[s]
+        dx, dy, dw, dh = pos[d]
+        ov_l = max(sx + 6.0, dx + 6.0)
+        ov_r = min(sx + sw - 6.0, dx + dw - 6.0)
+        ex0, tx0 = exit_x[(s, d)], enter_x[(s, d)]
+        if (ov_r - ov_l) < 4.0 or abs(ex0 - tx0) > 14.0:
+            continue
+        others = [v for (a, b), v in exit_x.items() if (a, b) != (s, d)]
+        others += [v for (a, b), v in enter_x.items() if (a, b) != (s, d)]
+        mid = (ex0 + tx0) / 2.0
+        best_x = None
+        best_d = None
+        x = int(ov_l)
+        if float(x) < ov_l:
+            x += 1
+        while float(x) <= ov_r:
+            xf = float(x)
+            if all(abs(xf - ox) >= 6.0 for ox in others) and _clear_descend(xf, sy + sh, dy, d):
+                ddx = abs(xf - mid)
+                if best_d is None or ddx < best_d:
+                    best_x, best_d = xf, ddx
+            x += 1
+        if best_x is not None:
+            exit_x[(s, d)] = best_x
+            enter_x[(s, d)] = best_x
 
     # —— 微调3：间隙总线排序（右→左在上、左→右在下）+ 同目标共享中线 ——
     cross = [e for e in fwd_edges if node_sec[e[1]] > node_sec[e[0]]]

@@ -28,7 +28,7 @@ PALETTE_PRESETS = {
     "coolink": ("#162D45", "#2F5267", "#5B8299", "#94B9BA", "#D6E4E5"),
 }
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
-HATCHES = ("", "//", "..", "\\\\", "xx")
+HATCHES = ("", "//", ".", "\\\\", "xx")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
 MARKERS = ("o", "s", "^", "D", "v")
 # 中文风格预设。Linux 上 Noto CJK 的 TTC 常被 matplotlib 注册为
@@ -92,10 +92,88 @@ def exact(value):
     return format(value.normalize(), "f")
 
 
+def _ensure_regular_songti_ttf():
+    """macOS 的 Songti.ttc 在 matplotlib 下永远只读 index 0（Songti SC Black），
+    使“表头粗／正文细”的字重阶梯塌成一片黑。这里用 fontTools 把该 .ttc 里的
+    Regular / Bold 子字体解包成独立 .ttf 并重新注册，绕开 .ttc index 限制。
+    非 macOS 或未命中该粗体 .ttc 时零副作用直接返回；缓存目录复用 MPLCONFIGDIR
+    （即每次渲染前清空重建的 .legal_figure_mpl）。见 overnight loop v9 规格1。"""
+    from matplotlib import font_manager
+    from matplotlib.ft2font import FT2Font
+    try:
+        ttc = font_manager.findfont(font_manager.FontProperties(family="Songti SC"),
+                                    fallback_to_default=False)
+    except Exception:
+        return
+    if not (ttc and ttc.endswith(".ttc") and os.path.exists(ttc)):
+        return
+    try:
+        if not any(tag in (getattr(FT2Font(ttc), "style_name", "") or "").lower()
+                   for tag in ("black", "heavy", "extrabold")):
+            return
+    except Exception:
+        return
+    base = os.environ.get("MPLCONFIGDIR") or str(local_path(".legal_figure_mpl"))
+    try:
+        os.makedirs(base, exist_ok=True)
+    except Exception:
+        return
+    reg = os.path.join(base, "SongtiSC-Regular.ttf")
+    bold = os.path.join(base, "SongtiSC-Bold.ttf")
+
+    def _sub_names(f):
+        n = f["name"]
+        fam = (n.getDebugName(16) or n.getDebugName(1) or "")
+        sub = (n.getDebugName(17) or n.getDebugName(2) or "")
+        return fam, sub
+
+    if not (os.path.exists(reg) and os.path.exists(bold)):
+        try:
+            from fontTools.ttLib import TTCollection
+        except Exception:
+            return
+        try:
+            tc = TTCollection(ttc)
+        except Exception:
+            return
+        got_r = got_b = False
+        for f in tc.fonts:
+            fam, sub = _sub_names(f)
+            if "Songti SC" not in fam:
+                continue
+            key = (sub or "").strip().lower()
+            if key == "regular" and not got_r:
+                try:
+                    f.save(reg); got_r = True
+                except Exception:
+                    pass
+            elif key == "bold" and not got_b:
+                try:
+                    f.save(bold); got_b = True
+                except Exception:
+                    pass
+        if not got_r:
+            return
+    ttc_real = os.path.realpath(ttc)
+    font_manager.fontManager.ttflist = [
+        e for e in font_manager.fontManager.ttflist
+        if not (os.path.realpath(e.fname) == ttc_real and e.name == "Songti SC")]
+    for p in (reg, bold):
+        if os.path.exists(p):
+            try:
+                font_manager.fontManager.addfont(p)
+            except Exception:
+                pass
+
+
 def fonts(fig, plt, fallback, cjk_style="auto"):
     from matplotlib import font_manager
     from matplotlib.ft2font import FT2Font
     from matplotlib.text import Text
+    try:
+        _ensure_regular_songti_ttf()
+    except Exception:
+        pass
 
     # macOS 的 Songti.ttc 在 FT2Font 下默认命中的是 Black 粗体面，会让
     # "表头粗、正文细" 的字重阶梯塌掉。两遍探测：先跳过 style_name 含
@@ -861,7 +939,7 @@ def _seg_label_kwargs(rect):
     fc = rect.get_facecolor()
     text_color = "white" if _seg_lum(fc) < 0.52 else INK
     has_hatch = bool(rect.get_hatch())
-    bbox = ({"boxstyle": "square,pad=0.14", "facecolor": fc, "edgecolor": "none", "alpha": 1.0}
+    bbox = ({"boxstyle": "square,pad=0.22", "facecolor": fc, "edgecolor": "none", "alpha": 1.0}
             if has_hatch else None)
     return (text_color, bbox)
 
