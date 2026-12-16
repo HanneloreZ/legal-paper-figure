@@ -193,12 +193,20 @@ def svg_text_overlaps(svg_text, tol=1.0):
     svg_ns = "{http://www.w3.org/2000/svg}"
     boxes = []
     for el in root.iter(svg_ns + "text"):
+        def _prop(name):
+            v = el.get(name)
+            if v:
+                return v
+            st = el.get("style") or ""
+            m = re.search(r"(?:^|;)\s*%s\s*:\s*([^;]+)" % name, st)
+            return m.group(1).strip() if m else None
         try:
             x = float(el.get("x")); y = float(el.get("y"))
         except (TypeError, ValueError):
             continue
-        fs = float((el.get("font-size") or "11"))
-        anchor = el.get("text-anchor") or "middle"
+        fs_raw = _prop("font-size") or "11"
+        fs = float(re.sub(r"[^0-9.]", "", fs_raw) or 11)
+        anchor = _prop("text-anchor") or "start"
         content = (el.text or "").strip()
         if not content:
             continue

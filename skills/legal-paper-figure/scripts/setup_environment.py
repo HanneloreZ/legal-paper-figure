@@ -88,8 +88,10 @@ def probe():
             report["packages"][pkg] = None
     cjk, latin = probe_fonts()
     report["cjk_fonts"] = cjk
-    # graphviz/dot：框架图布局的可选加速器；缺失时技能自动回退纯 Python 布局，不影响出图。
+    # 框架图矢量引擎（按优先级 d2 > graphviz > matplotlib 自绘）：均为可选，缺失自动降级，不影响出图。
+    report["d2"] = shutil.which("d2") or None
     report["dot"] = shutil.which("dot") or None
+    report["rsvg-convert"] = shutil.which("rsvg-convert") or None
     report["packages"]["graphviz(py)"] = (
         __import__("importlib").util.find_spec("graphviz") is not None
         or __import__("importlib").util.find_spec("pydot") is not None)
@@ -135,6 +137,13 @@ def main():
             print("\n[需安装] 本自检不代你联网执行安装。请按所用解释器手动安装受支持版本：")
             print(f"  {sys.executable} -m pip install \"matplotlib>=3.8,<3.11\"")
             print("  离线环境请使用经内部审核的 wheel 源，并在安装前取得环境管理员授权。")
+
+        # 可选矢量引擎：装了框架图更好看（D2 首选、graphviz 兜底、rsvg 让 PNG 预览带文字光晕）
+        if not report.get("d2") or not report.get("dot"):
+            print("\n[可选·提升框架图观感] 框架/流程图矢量引擎（缺失不影响出图，仅影响专业度）：")
+            print("  macOS:  brew install d2 graphviz librsvg")
+            print("  或 Linux: apt-get install d2 graphviz librsvg2-bin  （以各发行版实际源为准）")
+            print("  这些脚本只打印命令、不代执行；请自行确认来源可信后手动运行。")
 
     if missing:
         print("\n[缺失] 以下环境项需处理：")

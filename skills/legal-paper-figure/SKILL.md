@@ -2,7 +2,7 @@
 name: legal-paper-figure
 description: 根据法学论文草稿/提纲与已有脱敏数据，为指定段落制作实证统计图（趋势/堆叠/分组/箱线/桑基/热力/饼图/对照表）、分层审查路径图、治理架构图、泳道流程图与四象限矩阵。确定性 Python 渲染（零数值幻觉），输出可编辑分层 SVG 与 300 DPI PNG 终稿，附规范图题、来源注与绑定统计值的正文描述。触发词：法学论文配图、论文插图、实证图表、框架图、泳道图、流程图、灰度印刷、图注、样图模仿。
 metadata:
-  version: 0.8.5
+  version: 0.9.0
 ---
 
 # 法学论文合规配图
@@ -39,7 +39,7 @@ metadata:
 3. **按正文定位**：若给出整篇草稿，先找出确实需要借图理解的段落，为每张图记下章节、原文锚点、该图要回答的问题及依据。用户已指定段落时从该处开始。资料不足时先做依据明确的图，仅标记会影响图意的缺项。
 4. **路由与参数映射**：数据部分确认观察单位、分组、分母与缺失值口径，再映射到现有列；方案部分提取主体、措施和实施关系并保留“拟议”性质；路径/原则部分提取触发条件、先后顺序、分支、例外或层级。将已确认的节点和箭头转为 JSON。对照 [选图矩阵](references/chart-selection-matrix.md)、[期刊图式参考](references/journal-figure-patterns.md) 与 [图式范式规则库](references/style-rulebook.md)。多条序列交叉时优先统一口径分面或带数值的灰度热力图；多角色多阶段优先泳道图。框架结构写好后可先跑 `render_framework_svg.py --lint <结构.json>` 做结构体检（评分+建议：节点语义类型是否到位、判断节点有无分流、关系线型是否单一、是否平铺、标签是否过长宜展开），据此把图做"厚"再渲染。
 5. **本地渲染**：统计图 `scripts/render_empirical_chart.py`（支持 `--auto` 全自动），框架/流程 `scripts/render_framework_svg.py`（执行 `--help` 查看 CLI）。在用户数据的工作目录内使用新输出目录。编辑迭代使用后期编辑通道（见第 4 节），输出默认 `--svg-text-mode none`（SVG 真文字可编辑）。
-   - **框架/流程图默认交给 graphviz 直接渲染**（`--renderer auto`，即装了 dot 就用 `dot -Tsvg/-Tpng` 出图）：布局、绕线避让、分组（cluster 子图）、按语义类型/关系线型的样式都由成熟的 dot 引擎负责，是专业观感的关键。`framework.gv`（DOT 源）随产物一同保存，便于复现与二次编辑。缺 dot 时用 `--renderer matplotlib` 自绘兜底（工作台也走此路径以支持 tN 单击改字）。需系统装有 graphviz（`dot -V`）与 CJK 字体（Noto Sans/Serif CJK 或宋体/苹方）。
+   - **框架/流程图首选 D2（ELK 正交布局）**：装了 `d2` 时，分层/治理图默认用 `d2 --layout elk` 直接渲染（`--renderer auto`），得到干净的**正交直角连线**与现代克制配色，最接近学术期刊插图；`framework.d2` 源随产物保存。D2 单二进制、无运行时依赖（macOS `brew install d2`，不 sudo）。**自动降级链**：D2 不可用或某图（如高密度复杂图、泳道）在 D2 下出现文字重叠时，自动改用 graphviz（`dot`）；二者皆无则 `--renderer matplotlib` 自绘兜底（工作台走此路径以支持 tN 单击改字）。需系统装有 CJK 字体（Noto Sans/Serif CJK 或宋体/苹方）。渲染产物均为矢量 SVG（文字为可编辑 `<text>`）；最终会校验"文字零重叠"，不合格才换引擎。可用 `--renderer d2|graphviz|matplotlib` 强制。
    - **框架图用"视觉语言"而非同形方块**（这是专业度关键，别让图退化成像 Word 文本框）：结构 JSON 中给节点加 `type` 区分语义形状，给连线加 `kind` 区分关系线型，渲染器会据实际用到的类型**自动生成右下角图例**。
      - 节点 `type` ∈ `actor`(权力主体·圆角) / `norm`(规范依据·双线框) / `decision`(判断分流·菱形) / `output`(结果产出·旗形) / `mechanism`(制度机制·六边形) / `process`(程序环节·方框) / `external`(域外主体·虚线)。
      - 连线 `kind` ∈ `authorize`(授权·粗实线) / `guide`(指导·长虚线) / `link`(衔接·点划线) / `supervise`(监督·空心箭) / `file`(备案·点线) / `feedback`(反馈回流·回环虚线) / `flow`(一般流转)。

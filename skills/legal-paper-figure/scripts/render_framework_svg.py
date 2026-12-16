@@ -90,7 +90,9 @@ PRESETS = {
 from validate_and_mask import UserError, local_path, read_data, run_logged
 import framework_layout as FL
 import framework_style as FS
+import shutil
 import framework_gv as FRAMEWORK_GV
+import framework_d2 as FRAMEWORK_D2
 from matplotlib import patheffects as _PE
 
 
@@ -881,7 +883,7 @@ def main():
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--lint", action="store_true",
                         help="只体检结构质量（类型覆盖/决策分支/平铺/标签长度/关系线型多样性），不渲染")
-    parser.add_argument("--renderer", choices=("auto", "graphviz", "matplotlib"), default="auto",
+    parser.add_argument("--renderer", choices=("auto", "d2", "graphviz", "matplotlib"), default="auto",
                         help="框架图渲染后端：auto/graphviz 优先用 dot 直接出图（更专业），matplotlib 走旧自绘兜底")
     parser.add_argument("--auto-split", action="store_true",
                         help="过密的 layered/governance 自动按分组拆成多张子图 + 跨图连接说明")
@@ -989,11 +991,10 @@ def main():
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
 
-        # —— 主路径：layered/governance 交由 graphviz 直接渲染（布局/绕线/分组由成熟引擎负责）——
-        want_gv = (mode in ("layered", "governance", "swimlane")
-                   and getattr(args, "renderer", "auto") != "matplotlib"
-                   and FL.has_dot())
-        if want_gv:
+        # —— 矢量主路径：优先 D2（ELK 正交、现代主题），退化 graphviz，二者皆不可用再落 matplotlib ——
+        want_vector = (mode in ("layered", "governance", "swimlane")
+                       and getattr(args, "renderer", "auto") != "matplotlib")
+        if want_vector:
             gv_nodes = nodes
             gv_edges = edges
             if args.text_overrides:
@@ -1007,60 +1008,96 @@ def main():
                     gv_nodes = {nid: (sec, _ov(lbl), t,
                                       {"lines": [_ov(x) for x in m["lines"]], "expand": m["expand"]})
                                 for nid, (sec, lbl, t, m) in nodes.items()}
-                    gv_edges = [(s, d, _ov(lab), k) for s, d, lab, k in edges]
+                    gv_edges = [(s_, d_, _ov(lab), k) for s_, d_, lab, k in edges]
             fontname = _gv_font_for(args.cjk_style)
-            dot_src = FRAMEWORK_GV.build_dot(mode, sections, gv_nodes, gv_edges, boundaries, title, fontname, getattr(args, "splines", "polyline"))
-            with output_directory(args.out_dir, checked) as destination:
-                res = FRAMEWORK_GV.render(dot_src, destination, "framework", dpi=args.dpi, timeout=20)
-                if res.get("ok"):
-                    svg = FRAMEWORK_GV.postprocess_svg(res["svg"].read_text(encoding="utf-8"), fontname)
-                    res["svg"].write_text(svg, encoding="utf-8")
-                    # 用带光晕样式的 SVG 重出 PNG，使预览也消除"文字压线"（有 rsvg-convert 时）
-                    if not args.svg_only:
-                        FRAMEWORK_GV.svg_to_png(res["svg"], destination / "framework.png", dpi=args.dpi)
-                    if not args.svg_only and res.get("png") is None:
-                        raise UserError("E_LAYOUT", "graphviz PNG 渲染失败：" + res.get("png_err", ""))
-                    texts = FRAMEWORK_GV.svg_texts(svg)
-                    (destination / "framework.gv").write_text(dot_src, encoding="utf-8")
-                    (destination / "text_audit.json").write_text(json.dumps(
-                        {"source": "graphviz_svg", "all_text": texts,
-                         "note": "graphviz 直接渲染，文字为 SVG <text>，可在 Illustrator 编辑"},
-                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                    prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
-                    if mode == "layered":
-                        description = description or "本图按所列层次展示审查节点及其适用顺序。"
+            d2_dir = "right" if mode == "swimlane" else "down"
+            d2_src = None
+            if (getattr(args, "renderer", "auto") in ("auto", "d2")
+                    and FRAMEWORK_D2.has_d2() and mode in ("layered", "governance")):
+                d2_src = FRAMEWORK_D2.build_d2(mode, sections, gv_nodes, gv_edges, boundaries, title, "down")
+            dot_src = FRAMEWORK_GV.build_dot(mode, sections, gv_nodes, gv_edges, boundaries,
+                                             title, fontname, getattr(args, "splines", "polyline"))
+            import tempfile
+            scratch = Path(tempfile.mkdtemp(prefix="fwvec-"))
+            chosen = None
+            try:
+                # 1) D2（首选：现代、正交、0 重叠才采纳）
+                if d2_src:
+                    rr = FRAMEWORK_D2.render(d2_src, scratch / "d2", scale=3, timeout=30)
+                    if rr.get("ok"):
+                        svgd = Path(rr["svg"]).read_text(encoding="utf-8")
+                        nov, smp = FRAMEWORK_GV.svg_text_overlaps(svgd)
+                        if nov == 0:
+                            png = Path(rr["png"]) if rr.get("png") and Path(rr["png"]).exists() else None
+                            chosen = ("d2", svgd, png, d2_src)
+                        else:
+                            args._d2_error = f"D2 文字重叠 {nov} 处（{('、'.join(smp[:3]))}）"
                     else:
-                        description = description or "本图按分组展示主体/机制及其关系。"
-                    (destination / "caption.md").write_text(
-                        f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
-                    manifest = {
-                        "chart_type": "framework_" + mode, "title": title, "source": source,
-                        "figure_number": args.figure_number, "layout_engine": "graphviz",
-                        "renderer": "graphviz", "nodes": len(nodes), "edges": len(edges),
-                        "fonts": {"chinese": fontname, "latin": "Times New Roman", "via": "graphviz"},
-                        "description": description, "boundaries": sorted(boundaries),
-                        "relations": [{"from": a, "to": b,
-                                       **({"label": l} if l else {}), **({"kind": k} if k != "flow" else {})}
-                                      for a, b, l, k in edges],
-                        "text_status": "待补依据" if source == "【待补依据】" else "待人工复核",
-                        "print_size": {"target_width_mm": round(args.print_width_mm, 1),
-                                       "note": "graphviz 版式为内容自适应；如需 150mm 单栏，建议精简标签或拆图"},
-                    }
-                    # 对 graphviz 真实 SVG 做文字重叠硬校验
-                    n_ov, sample = FRAMEWORK_GV.svg_text_overlaps(svg)
-                    fb = {"text_overlaps": max(0, n_ov), "clean": n_ov == 0,
-                          "overlapping_pairs": sample,
-                          "advice": ([] if n_ov == 0 else
-                                     [f"仍有 {n_ov} 处文字重叠（{('、'.join(sample[:3]))}）："
-                                      "建议缩短标签、增大间距、或用 --auto-split 拆图后复渲染。"])}
-                    manifest["layout_feedback"] = fb
-                    (destination / "framework_summary.json").write_text(
-                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                    files = sorted(p.name for p in destination.iterdir())
-                    relative = local_path(args.out_dir).relative_to(Path.cwd().resolve())
-                    return [(relative / f).as_posix() for f in files]
-                # graphviz 失败 → 记录原因，落到 matplotlib 兜底
-                args._gv_error = res.get("error", "graphviz 渲染失败")
+                        args._d2_error = rr.get("error", "d2 渲染失败")
+                # 2) graphviz（兜底）
+                if chosen is None and dot_src and FL.has_dot():
+                    res = FRAMEWORK_GV.render(dot_src, scratch / "gv", dpi=args.dpi, timeout=20)
+                    if res.get("ok"):
+                        svgg = FRAMEWORK_GV.postprocess_svg(Path(res["svg"]).read_text(encoding="utf-8"), fontname)
+                        (scratch / "gv" / "framework.svg").write_text(svgg, encoding="utf-8")
+                        if not args.svg_only:
+                            FRAMEWORK_GV.svg_to_png(scratch / "gv" / "framework.svg",
+                                                    scratch / "gv" / "framework.png", dpi=args.dpi)
+                        nov2, smp2 = FRAMEWORK_GV.svg_text_overlaps(svgg)
+                        if nov2 == 0:
+                            png2 = scratch / "gv" / "framework.png"
+                            chosen = ("graphviz", svgg, png2 if png2.exists() else None, dot_src)
+                        else:
+                            args._gv_error = f"graphviz 文字重叠 {nov2} 处（{('、'.join(smp2[:3]))}）"
+                    else:
+                        args._gv_error = res.get("error", "graphviz 渲染失败")
+                # 3) 落定：仅对胜出引擎写唯一 output_directory
+                if chosen:
+                    engine, svg_text, png_src, src_text = chosen
+                    with output_directory(args.out_dir, checked) as destination:
+                        (destination / "framework.svg").write_text(svg_text, encoding="utf-8")
+                        if png_src:
+                            shutil.copy(str(png_src), str(destination / "framework.png"))
+                        (destination / ("framework.d2" if engine == "d2" else "framework.gv")).write_text(
+                            src_text, encoding="utf-8")
+                        texts = FRAMEWORK_GV.svg_texts(svg_text)
+                        (destination / "text_audit.json").write_text(json.dumps(
+                            {"source": engine + "_svg", "all_text": texts,
+                             "note": engine + " 直接渲染，文字为 SVG <text>，可在 Illustrator 编辑"},
+                            ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
+                        if mode == "layered":
+                            description = description or "本图按所列层次展示审查节点及其适用顺序。"
+                        else:
+                            description = description or "本图按分组展示主体/机制及其关系。"
+                        (destination / "caption.md").write_text(
+                            f"{prefix}　{title}\n\n资料来源　{source}\n\n{description}\n", encoding="utf-8")
+                        n_ov, sample = FRAMEWORK_GV.svg_text_overlaps(svg_text)
+                        manifest = {
+                            "chart_type": "framework_" + mode, "title": title, "source": source,
+                            "figure_number": args.figure_number, "layout_engine": engine,
+                            "renderer": engine, "nodes": len(nodes), "edges": len(edges),
+                            "fonts": {"chinese": fontname, "latin": "Times New Roman", "via": engine},
+                            "description": description, "boundaries": sorted(boundaries),
+                            "relations": [{"from": a, "to": b,
+                                           **({"label": l} if l else {}), **({"kind": k} if k != "flow" else {})}
+                                          for a, b, l, k in edges],
+                            "text_status": "待补依据" if source == "【待补依据】" else "待人工复核",
+                            "print_size": {"target_width_mm": round(args.print_width_mm, 1),
+                                           "note": f"{engine} 版式为内容自适应；如需 150mm 单栏，建议精简标签或拆图"},
+                            "layout_feedback": {"text_overlaps": n_ov, "clean": n_ov == 0,
+                                                "overlapping_pairs": sample, "advice": []},
+                        }
+                        (destination / "framework_summary.json").write_text(
+                            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        files = sorted(f.name for f in destination.iterdir())
+                        relative = local_path(args.out_dir).relative_to(Path.cwd().resolve())
+                        shutil.rmtree(scratch, ignore_errors=True)
+                        return [(relative / f).as_posix() for f in files]
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+            # 矢量皆失败或有重叠 → 记录原因，落到 matplotlib 兜底
+            args._vector_error = getattr(args, "_d2_error", "") or getattr(args, "_gv_error", "") or "矢量引擎无 0 重叠结果"
 
         plt = plotting(args.svg_text_mode)
         set_wrap_metrics(mode, len(phases) if phases else 3, args.print_width_mm, args.font_scale)
