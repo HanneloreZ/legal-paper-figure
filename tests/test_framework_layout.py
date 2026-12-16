@@ -82,6 +82,21 @@ def test_auto_split():
         RF.parse(st)  # 不抛异常即结构合法
 
 
+def test_graphviz_no_text_overlap():
+    """graphviz 主路径：真实 SVG 的 <text> 必须零重叠（用户核心诉求的回归护栏）。"""
+    if not FL.has_dot():
+        return
+    import framework_gv as G
+    for mode_key in ("semantic", "governance", "clean_gov", "layered"):
+        out = REPO / f".gvov_{mode_key}"; shutil.rmtree(out, ignore_errors=True)
+        r = _render(SAMPLES[mode_key], out)
+        assert r.returncode == 0, (r.stderr or r.stdout)[-160:]
+        svg = (out / "framework.svg").read_text(encoding="utf-8")
+        c, _ = G.svg_text_overlaps(svg)
+        assert c == 0, f"{mode_key} graphviz 文字重叠 {c} 处"
+        shutil.rmtree(out, ignore_errors=True)
+
+
 def test_no_dot_fallback_no_overlap():
     """强制走纯 Python 回退，仍应无框重叠。"""
     d = json.loads((SAMPLES["governance"]).read_text(encoding="utf-8"))
@@ -113,5 +128,5 @@ def test_lint_guidance():
 
 
 if __name__ == "__main__":
-    test_four_modes_clean(); test_auto_split(); test_no_dot_fallback_no_overlap(); test_lint_guidance()
+    test_four_modes_clean(); test_auto_split(); test_graphviz_no_text_overlap(); test_no_dot_fallback_no_overlap(); test_lint_guidance()
     print("framework layout tests PASS  (dot available:", FL.has_dot(), ")")

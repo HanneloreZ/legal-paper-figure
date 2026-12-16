@@ -48,10 +48,12 @@ def _node_label(label, items, expand, font_pt=11):
 
 
 def build_dot(mode, sections, nodes, edges, boundaries, title="", fontname="Noto Sans CJK SC"):
-    """生成 DOT 源码。nodes: {id:(section,label,type,meta)}；edges: [(s,d,label,kind)]。"""
+    """生成 DOT 源码。nodes: {id:(section,label,type,meta)}；edges: [(s,d,label,kind)]。
+    swimlane 以"角色=cluster、rankdir=LR"表达泳道语义。"""
+    rankdir = "LR" if mode == "swimlane" else "TB"
     lines = ["digraph G {",
-             '  graph [rankdir=TB, splines=polyline, nodesep=0.55, ranksep=0.95, '
-             'fontname="%s", label=""];' % fontname,
+             '  graph [rankdir=%s, splines=polyline, nodesep=0.55, ranksep=0.95, '
+             'fontname="%s", label=""];' % (rankdir, fontname),
              '  node  [fontname="%s", fontsize=11, penwidth=0.8, margin="0.16,0.10"];' % fontname,
              '  edge  [fontname="%s", fontsize=9, color="#40403a", penwidth=1.0, arrowsize=0.8, '
              'labeldistance=1.1, decorate=false];' % fontname]

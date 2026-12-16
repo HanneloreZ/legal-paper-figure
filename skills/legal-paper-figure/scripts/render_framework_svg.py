@@ -268,7 +268,7 @@ def draw_quadrant(plt, axes, cells, title):
         return FL.text_w_pt("· " + txt, 9.5) / FL.PT_PER_IN
     widest = max([item_w(it) for _, _, its in cells for it in its] + [FL.text_w_pt(title or "x", 10.5) / FL.PT_PER_IN])
     cell_w = min(max(widest + 0.30, 2.2), 4.2)          # 单元宽，封顶后靠折行消化
-    line_pt, header_pt, pad = 12.6, 16.0, 0.30
+    line_pt, header_pt, pad = 15.5, 18.0, 0.34
     wrap_pt = (cell_w - 0.34) * FL.PT_PER_IN
     # 每格真实折行总行数（长条目会折多行），据此撑高，避免压到相邻格/轴标签
     def cell_lines(items):
@@ -302,15 +302,11 @@ def draw_quadrant(plt, axes, cells, title):
             lines = FL.wrap_label("· " + item, wrap_pt, 9.5)
             texts.append(ax.text(x0 + 0.14, yy, "\n".join(lines), ha="left", va="top",
                                  fontsize=9.5, color=INK, linespacing=1.12))
-            yy += len(lines) * line_pt / FL.PT_PER_IN
+            yy += len(lines) * line_pt / FL.PT_PER_IN + 0.03
     # 十字坐标轴
     ax.plot([ox, ox], [base_y, base_y + 2 * cell_h + gap], color=INK, linewidth=1.0, zorder=4)
     ax.plot([base_x, base_x + 2 * cell_w + gap], [oy, oy], color=INK, linewidth=1.0, zorder=4)
     # 轴端 high/low 移到矩阵外边距，避免压到条目
-    ax.annotate(axes["y"]["high"], xy=(ox + 0.05, base_y - 0.02), fontsize=9, color="#595959", va="bottom")
-    ax.annotate(axes["y"]["low"], xy=(ox + 0.05, base_y + 2 * cell_h + gap + 0.02), fontsize=9, color="#595959", va="top")
-    ax.annotate(axes["x"]["low"], xy=(base_x - 0.02, oy - 0.05), fontsize=9, color="#595959", ha="left", va="bottom")
-    ax.annotate(axes["x"]["high"], xy=(base_x + 2 * cell_w + gap + 0.02, oy - 0.05), fontsize=9, color="#595959", ha="right", va="bottom")
     texts.append(ax.text(ox, base_y - 0.04, axes["y"]["label"], ha="center", va="bottom", fontsize=9.5, color=INK))
     texts.append(ax.text(base_x + cell_w + gap / 2, base_y + 2 * cell_h + gap + 0.06, axes["x"]["label"],
                          ha="center", va="top", fontsize=9.5, color=INK))
@@ -992,7 +988,7 @@ def main():
             raise UserError("E_OPTION", "图号须为正整数。")
 
         # —— 主路径：layered/governance 交由 graphviz 直接渲染（布局/绕线/分组由成熟引擎负责）——
-        want_gv = (mode in ("layered", "governance")
+        want_gv = (mode in ("layered", "governance", "swimlane")
                    and getattr(args, "renderer", "auto") != "matplotlib"
                    and FL.has_dot())
         if want_gv:
