@@ -93,6 +93,7 @@ import framework_style as FS
 import shutil
 import framework_gv as FRAMEWORK_GV
 import framework_d2 as FRAMEWORK_D2
+import framework_grid_svg as FRAMEWORK_GRID
 from matplotlib import patheffects as _PE
 
 
@@ -758,12 +759,8 @@ def lint_structure(mode, parsed):
     if not edges:
         out["advice"].append("无任何连线：框架/流程图必须有连接关系，否则只是名词罗列。")
         out["score"] -= 30
-    # 语义类型覆盖
-    types_used = {v[2] for v in nodes.values()}
-    if types_used <= {"process", "actor"} and n >= 4:
-        out["advice"].append("节点类型单一（全是 process/actor）：建议用 norm 标规范依据、"
-                             "decision 标判断分流、output 标结果，形成图例可读的视觉编码。")
-        out["score"] -= 10
+    # （已按 HANDOFF Task 1.3 移除"节点类型单一 -10"与"线型单一 -6"——
+    #   CSSCI 网格引擎刻意采用统一微圆角矩形 + 纯灰阶线型，不再逼迫花哨图形编码。）
     # 决策节点是否成对分支
     for nid, (_s, _l, t, _m) in nodes.items():
         if t == "decision":
@@ -772,12 +769,6 @@ def lint_structure(mode, parsed):
                 out["advice"].append(f"判断节点「{_l}」出边不足 2 条：应给出"
                                      "「是/否」或多种分流并各自成边。")
                 out["score"] -= 8
-    # 关系线型多样性
-    kinds = {e[3] for e in edges}
-    if len(kinds) <= 1 and len(edges) >= 3:
-        out["advice"].append("所有连线同为一种线型（flow）：授权/指导/备案/监督/反馈宜用不同 kind，"
-                             "配合图例区分语义。")
-        out["score"] -= 6
     # 平铺（全在一个分区）
     sec_size = Counter(v[0] for v in nodes.values())
     if len(sec_size) == 1 and n >= 5:
@@ -883,7 +874,7 @@ def main():
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
     parser.add_argument("--lint", action="store_true",
                         help="只体检结构质量（类型覆盖/决策分支/平铺/标签长度/关系线型多样性），不渲染")
-    parser.add_argument("--renderer", choices=("auto", "d2", "graphviz", "matplotlib"), default="auto",
+    parser.add_argument("--renderer", choices=("auto", "grid", "d2", "graphviz", "matplotlib"), default="auto",
                         help="框架图渲染后端：auto/graphviz 优先用 dot 直接出图（更专业），matplotlib 走旧自绘兜底")
     parser.add_argument("--auto-split", action="store_true",
                         help="过密的 layered/governance 自动按分组拆成多张子图 + 跨图连接说明")
@@ -991,9 +982,11 @@ def main():
         if args.figure_number is not None and args.figure_number < 1:
             raise UserError("E_OPTION", "图号须为正整数。")
 
-        # —— 矢量主路径：优先 D2（ELK 正交、现代主题），退化 graphviz，二者皆不可用再落 matplotlib ——
+        # —— 矢量路径仅在用户显式 --renderer d2|graphviz 时启用；auto/grid 走确定性网格引擎 ——
         want_vector = (mode in ("layered", "governance", "swimlane")
-                       and getattr(args, "renderer", "auto") != "matplotlib")
+                       and getattr(args, "renderer", "auto") in ("d2", "graphviz"))
+        use_grid = (mode in ("layered", "governance")
+                    and getattr(args, "renderer", "auto") in ("auto", "grid"))
         if want_vector:
             gv_nodes = nodes
             gv_edges = edges
@@ -1118,7 +1111,12 @@ def main():
             fig, ax, texts, edge_texts = draw_swimlane(plt, sections, nodes, edges, phases, placement)
             graph_meta = None
         else:
-            fig, ax, texts, edge_texts, graph_meta = draw_graph(plt, mode, sections, nodes, edges, boundaries)
+            if use_grid:
+                fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_framework(
+                    plt, mode, sections, nodes, edges, boundaries,
+                    print_width_mm=args.print_width_mm, cjk_style=args.cjk_style)
+            else:
+                fig, ax, texts, edge_texts, graph_meta = draw_graph(plt, mode, sections, nodes, edges, boundaries)
         apply_font_scale(fig, args.font_scale)
         fit_ratio = _fit_framework_to_width(fig, args.print_width_mm)   # 画布与字体同比缩，文字贴合框
         font_floor = 0

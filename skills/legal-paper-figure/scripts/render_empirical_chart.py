@@ -20,7 +20,7 @@ sys.dont_write_bytecode = True
 from validate_and_mask import UserError, local_path, read_data, run_logged
 
 TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie", "table")
-GRAYS = ("#1f1f1f", "#595959", "#8c8c8c", "#bfbfbf", "#e6e6e6")
+GRAYS = ("#2B2B2B", "#666666", "#C8C8C8", "#E3E3E3", "#F5F5F5")
 GRAYS_DEFAULT = GRAYS
 # 命名色阶预设：C 刊黑白灰（默认）与低饱和冷墨蓝（彩色投稿可用，灰度仍可辨）
 PALETTE_PRESETS = {
@@ -28,7 +28,7 @@ PALETTE_PRESETS = {
     "coolink": ("#162D45", "#2F5267", "#5B8299", "#94B9BA", "#D6E4E5"),
 }
 COLORS = ("#263d47", "#58757b", "#a08a72", "#b4c6c8", "#e6dad0")
-HATCHES = ("", "///", "...", "xxx", "\\\\\\")
+HATCHES = ("", "//", "..", "\\\\", "xx")
 STYLES = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)))
 MARKERS = ("o", "s", "^", "D", "v")
 # 中文风格预设。Linux 上 Noto CJK 的 TTC 常被 matplotlib 注册为
@@ -38,7 +38,7 @@ _NOTO_SERIF = tuple(f"Noto Serif CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"
 _NOTO_SANS = tuple(f"Noto Sans CJK {r}" for r in ("SC", "TC", "HK", "JP", "KR"))
 _CJK_LAST_RESORT = ("WenQuanYi Zen Hei", "WenQuanYi Micro Hei")
 CJK_STYLE_PRESETS = {
-    "auto": ("FangSong", "STFangsong", "Songti SC", "SimSun") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
+    "auto": ("Songti SC", "SimSun", "NSimSun", "STSong") + _NOTO_SERIF + ("PingFang SC", "Microsoft YaHei") + _NOTO_SANS + _CJK_LAST_RESORT,
     "songti": ("Songti SC", "SimSun", "NSimSun", "STSong") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
     "fangsong": ("STFangsong", "FangSong", "FangSong_GB2312") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
     "kaiti": ("Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN") + _NOTO_SERIF + _NOTO_SANS + _CJK_LAST_RESORT,
@@ -150,7 +150,8 @@ def plotting(svg_text_mode="none"):
     plt.rcParams.update({
         "axes.spines.right": False, "axes.spines.top": False,
         "font.size": 10, "text.parse_math": False, "axes.unicode_minus": False,
-        "axes.formatter.useoffset": False, "hatch.linewidth": 0.55,
+        "axes.formatter.useoffset": False, "hatch.linewidth": 0.42,
+        "axes.linewidth": 0.75, "xtick.major.width": 0.65, "ytick.major.width": 0.65,
         "axes.edgecolor": INK, "text.color": INK, "xtick.color": INK,
         "ytick.color": INK, "svg.fonttype": svg_text_mode, "svg.hashsalt": "legal-paper-figure",
     })
@@ -688,22 +689,26 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     nrows = len(x_labels) + 2  # 表头 + 各行 + 合计行
     ax.set(xlim=(0, ncols), ylim=(nrows, 0))
     ax.axis("off")
+    # —— 标准中文学术期刊三线表：去单元格灰底与竖线，仅主横线 ——
+    ax.plot([0, ncols], [0, 0], color="#1F1F1F", linewidth=1.5, clip_on=False, zorder=2)          # 顶线
+    ax.plot([0, ncols], [1, 1], color="#1F1F1F", linewidth=0.75, clip_on=False, zorder=2)         # 栏目底线
+    ax.plot([0, ncols], [nrows - 1, nrows - 1], color="#999999", linewidth=0.45, clip_on=False, zorder=2)  # 合计行上细线
+    ax.plot([0, ncols], [nrows, nrows], color="#1F1F1F", linewidth=1.5, clip_on=False, zorder=2)  # 底线
     headers = [label(args.x_col, 14)] + [str(g) for g in groups] + ["合计"]
     for col, text in enumerate(headers):
-        ax.add_patch(Rectangle((col, 0), 1, 1, facecolor="#e6e6e6", edgecolor="#d5d3cc", linewidth=0.6))
-        ax.text(col + 0.5, 0.5, text, ha="center", va="center", fontsize=9)
+        if col == 0:
+            ax.text(0.08, 0.5, text, ha="left", va="center", fontsize=9, fontweight="bold")
+        else:
+            ax.text(col + 0.92, 0.5, text, ha="right", va="center", fontsize=9, fontweight="bold")
     for row, name in enumerate(x_labels, start=1):
-        shade = "#f7f7f5" if row % 2 == 0 else "#ffffff"
-        ax.add_patch(Rectangle((0, row), ncols, 1, facecolor=shade, edgecolor="#d5d3cc", linewidth=0.5))
-        ax.text(0.5, row + 0.5, str(name), ha="center", va="center", fontsize=9)
+        ax.text(0.08, row + 0.5, str(name), ha="left", va="center", fontsize=9)
         for col, group in enumerate(groups, start=1):
             cell = values.get((name, group), 0)
             ax.text(col + 0.92, row + 0.5, f"{cell:,}", ha="right", va="center", fontsize=9)
         ax.text(ncols - 1 + 0.92, row + 0.5, f"{row_total[name]:,}", ha="right", va="center",
                 fontsize=9, fontweight="bold")
     last = len(x_labels) + 1
-    ax.add_patch(Rectangle((0, last), ncols, 1, facecolor="#deddd6", edgecolor="#d5d3cc", linewidth=0.6))
-    ax.text(0.5, last + 0.5, "合计", ha="center", va="center", fontsize=9)
+    ax.text(0.08, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold")
     for col, group in enumerate(groups, start=1):
         ax.text(col + 0.92, last + 0.5, f"{col_total[group]:,}", ha="right", va="center", fontsize=9)
     ax.text(ncols - 1 + 0.92, last + 0.5, f"{summary['n']:,}", ha="right", va="center",
@@ -774,20 +779,30 @@ def draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors,
     ax.set_yticks(positions, x_labels)
     ax.set_xlabel("占比（%）" if args.percent else unit)
     ax.set_ylabel(label(args.x_col))
-    ax.grid(axis="x", color="#dedede", linewidth=0.6, linestyle="--")
+    ax.grid(axis="x", color="#E5E5E5", linewidth=0.5, linestyle="-")
     if args.percent:
         ax.set_xlim(right=100)
     if args.show_values:
         span = ax.get_xlim()[1] - ax.get_xlim()[0]
+        _stacked = chart_kind(args) == "stacked"
         for container in ax.containers:
             for rect in container:
                 value = rect.get_width()
-                if value <= span * 0.05:
-                    continue
-                ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
-                            xy=(rect.get_x() + value, rect.get_y() + rect.get_height() / 2),
-                            xytext=(2, 0), textcoords="offset points",
-                            ha="left", va="center", fontsize=8, color=INK)
+                color, bbox = _seg_label_kwargs(rect)
+                if _stacked:
+                    if value <= span * 0.08:
+                        continue
+                    ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                                xy=(rect.get_x() + value / 2, rect.get_y() + rect.get_height() / 2),
+                                xytext=(0, 0), textcoords="offset points",
+                                ha="center", va="center", fontsize=8.5, color=color, bbox=bbox)
+                else:
+                    if value <= span * 0.05:
+                        continue
+                    ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                                xy=(rect.get_x() + value, rect.get_y() + rect.get_height() / 2),
+                                xytext=(2, 0), textcoords="offset points",
+                                ha="left", va="center", fontsize=8, color=INK)
     if args.group_col:
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                   ncol=min(3, len(groups)), handlelength=2.4, fontsize=9, borderaxespad=0)
@@ -798,11 +813,38 @@ def chart_kind(args):
     return "stacked" if args.chart_type == "stacked_bar" else "grouped"
 
 
+def _seg_lum(rgb):
+    try:
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    except Exception:
+        return 1.0
+
+
+def _seg_label_kwargs(rect):
+    """数值标签配色：暗柱白字、浅/中灰 INK 字（亮度阈值 0.52）。彻底去掉突兀白方块——
+    改为与柱段 facecolor 完全同色的“隐形衬垫”，抹空数字背后 1mm 内的斜线/点阵，视觉上零底框感，
+    且不新增重复 <text> 节点（不破 text_audit）。"""
+    fc = rect.get_facecolor()
+    text_color = "white" if _seg_lum(fc) < 0.52 else INK
+    has_hatch = bool(rect.get_hatch())
+    bbox = ({"boxstyle": "square,pad=0.14", "facecolor": fc, "edgecolor": "none", "alpha": 1.0}
+            if has_hatch else None)
+    return (text_color, bbox)
+
+
 def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
     chart = args.chart_type
-    size = (7.5, 4.5) if args.width == "wide" else (5.4, 3.75)
+    # 直接按目标印刷版宽初始化画布（消除“先画大图再硬缩 + 暴力抬字号”）
+    w_in = (getattr(args, "print_width_mm", 150.0) or 150.0) / 25.4
+    if args.horizontal and chart in {"grouped_bar", "stacked_bar"}:
+        h_in = max(2.6, 0.38 * len(x_labels) + 1.1)
+    elif chart == "heatmap":
+        h_in = max(2.5, 0.48 * len(groups) + 1.1)
+    else:
+        h_in = w_in * (0.60 if args.width == "wide" else 0.70)
+    size = (w_in, h_in)
     if chart == "sankey_flow":
-        size = (max(8, size[0]), max(4.5, size[1]))
+        size = (max(8, w_in), max(4.5, h_in))
     fig, ax = plt.subplots(figsize=size, layout="constrained")
     colors = GRAYS if args.theme == "grayscale_print" else COLORS
     if chart == "sankey_flow":
@@ -830,14 +872,14 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
     else:
         xx = list(map(int, x_labels)) if chart == "trend_line" else list(range(len(x_labels)))
         ax.set_axisbelow(True)
-        ax.grid(axis="y", color="#dedede", linewidth=0.6, linestyle="--")
+        ax.grid(axis="y", color="#E5E5E5", linewidth=0.5, linestyle="-")
         ax.set_ylabel("占比（%）" if args.percent else unit)
         if chart == "box_plot":
             artists = ax.bxp(data, positions=xx, patch_artist=True, widths=0.5,
-                             medianprops={"color": INK, "linewidth": 1.3},
+                             medianprops={"color": INK, "linewidth": 1.4},
                              flierprops={"markersize": 3, "markerfacecolor": "white"})
             for box in artists["boxes"]:
-                box.set(facecolor="#e6e6e6", edgecolor=INK, hatch="///")
+                box.set(facecolor="#EAEAEA", edgecolor=INK, linewidth=0.8)
             if args.show_median:
                 for position, item in zip(xx, data):
                     ax.annotate(exact(Decimal(str(item["med"]))), xy=(position, item["med"]),
@@ -865,21 +907,40 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                            edgecolor=INK, linewidth=0.55, label=group)
             ax.set_ylim(bottom=0, top=100 if args.percent else None)
             if args.show_values and chart in {"stacked_bar", "grouped_bar"}:
+                _span = ax.get_ylim()[1] - ax.get_ylim()[0]
                 for container in ax.containers:
                     for rect in container:
                         value = rect.get_height()
-                        if value <= (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.05:
-                            continue  # 窄区块省略标签，避免叠字
-                        ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
-                                    xy=(rect.get_x() + rect.get_width() / 2, value),
-                                    xytext=(0, 1.5), textcoords="offset points",
-                                    ha="center", va="bottom", fontsize=8, color=INK)
+                        color, bbox = _seg_label_kwargs(rect)
+                        if chart == "stacked_bar":
+                            if value <= _span * 0.08:
+                                continue  # 段太矮，标在正中会挤出，跳过
+                            ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                                        xy=(rect.get_x() + rect.get_width() / 2, rect.get_y() + value / 2),
+                                        xytext=(0, 0), textcoords="offset points",
+                                        ha="center", va="center", fontsize=8.5, color=color, bbox=bbox)
+                        else:  # grouped_bar：柱顶标注
+                            if value <= _span * 0.05:
+                                continue
+                            ax.annotate(display(Decimal(str(value))) + ("%" if args.percent else ""),
+                                        xy=(rect.get_x() + rect.get_width() / 2, rect.get_y() + value),
+                                        xytext=(0, 2), textcoords="offset points",
+                                        ha="center", va="bottom", fontsize=8, color=INK)
             if args.group_col:
                 ax.legend(loc="lower left", bbox_to_anchor=(0, 1.015), frameon=False,
                           ncol=min(3, len(groups)), handlelength=2.4, fontsize=9,
                           borderaxespad=0)
-        rotate = 30 if max(map(len, x_labels)) > 6 or len(x_labels) > 7 else 0
-        ax.set_xticks(xx, x_labels, rotation=rotate, ha="right" if rotate else "center")
+        if chart in {"stacked_bar", "grouped_bar"} and not args.percent:
+            ax.set_ylim(bottom=0, top=ax.get_ylim()[1] * 1.06)  # 顶部留白，避免最高柱贴刻度线
+        # 消除 30° 斜排：非年份轴且标签偏长时，按每行 5 字折行，保持 rotation=0, ha=center
+        _is_year = args.x_col in {"年份", "年度"} or (
+            x_labels and all(re.fullmatch(r"\d{2,4}", str(x)) for x in x_labels))
+        def _wrap5(x):
+            s = str(x)
+            if _is_year or len(s) <= 5:
+                return s
+            return "\n".join(s[i:i + 5] for i in range(0, len(s), 5))
+        ax.set_xticks(xx, [_wrap5(x) for x in x_labels], rotation=0, ha="center")
         ax.set_xlabel(label(args.x_col))
     if args.in_figure_title:
         fig.suptitle(title, fontsize=12)
@@ -1137,7 +1198,8 @@ def main():
         copy = caption(args, title, unit, summary)
         plt = plotting(args.svg_text_mode)
         if args.chart_type == "table":
-            size = (7.5, 4.5) if args.width == "wide" else (5.4, 3.75)
+            _w = (args.print_width_mm or 150.0) / 25.4
+            size = (_w, max(2.0, 0.30 * (len(labels) + 2) + 0.7))
             fig, ax = plt.subplots(figsize=size, layout="constrained")
             draw_table(ax, args, summary, labels, groups, unit)
         elif args.small_multiples and args.chart_type in {"trend_line", "grouped_bar"}:

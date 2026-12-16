@@ -1,0 +1,741 @@
+# -*- coding: utf-8 -*-
+"""framework_grid_svg.py — 确定性 CSSCI 等宽网格框架引擎（纯 Matplotlib，毫米坐标系）。
+
+设计目标（对齐 HANDOFF.md Task 1）：
+- 直接锁死印刷版宽（默认 150mm）+ 毫米坐标网格，杜绝"先画大图再缩放"，实现
+  CSSCI 期刊的左右拉通对齐、纯灰阶、零穿字，且零新增外部依赖。
+- 返回与 draw_graph 完全兼容的 5 元组 (fig, ax, node_texts, edge_texts, meta)，
+  使工作台 t0/t1 单击改字、text_audit、真字体校验、self_check、草稿水印零改动复用。
+
+本模块只做纯计算与绘制，不做任何审美自由发挥：所有色值/字号/间距/线宽/布局公式
+均来自指令书，锁定不变。
+"""
+import os
+
+from render_empirical_chart import CJK_STYLE_PRESETS, INK
+
+MM_PER_IN = 25.4
+
+# —— A. 版芯硬规约（mm）——
+MARGIN_X = 3.0
+MARGIN_Y = 3.0
+TITLE_COL_W = 22.0
+BAND_GAP = 8.5
+PAD_X = 4.0
+NODE_GAP_X = 4.5
+SUB_ROW_GAP = 8.5       # 微调2：7.0→8.5，给标签骑线让出竖直空间
+BAND_PAD_Y = 4.0
+RAIL_W_ON = 11.0
+
+# —— 字号（pt）——
+MAIN_PT = 9.0
+SUB_PT = 8.0
+TITLE_PT = 8.5
+EDGE_PT = 7.8
+LINE_FACTOR = 1.35          # 行高系数（略大于规范 1.32，为 matplotlib 实际行距留安全余量）
+TEXT_PAD_X = 3.0            # 节点内左右安全垫，防出框
+
+
+def _is_full(ch):
+    o = ord(ch)
+    return (0x2e80 <= o <= 0x9fff or 0xf900 <= o <= 0xfaff or 0xff00 <= o <= 0xffef
+            or 0x3000 <= o <= 0x303f or 0x2018 <= o <= 0x201d or o in (0x2014, 0x2026))
+
+
+class _Measurer:
+    """真实字体宽度测量（FT2Font 优先），不可用则降级估算。禁止 1.36 系数。"""
+
+    def __init__(self, cjk_style):
+        self.ft = None
+        self.cache = {}
+        try:
+            from matplotlib import font_manager as fm
+            from matplotlib.ft2font import FT2Font
+            names = CJK_STYLE_PRESETS.get(cjk_style) or CJK_STYLE_PRESETS["auto"]
+            for n in list(names) + ["serif", "sans-serif"]:
+                try:
+                    path = fm.findfont(fm.FontProperties(family=n), fallback_to_default=False)
+                except Exception:
+                    path = None
+                if path and os.path.exists(path):
+                    try:
+                        self.ft = FT2Font(path)
+                        break
+                    except Exception:
+                        continue
+        except Exception:
+            self.ft = None
+
+    def width_mm(self, text, pt):
+        key = (text, round(pt, 2))
+        if key in self.cache:
+            return self.cache[key]
+        if self.ft is not None:
+            try:
+                self.ft.set_size(pt, 72)
+                self.ft.set_text(text, 0)
+                px = self.ft.get_width_height()[0] / 64.0
+                w = px * 25.4 / 72.0
+            except Exception:
+                w = self._est(text, pt)
+        else:
+            w = self._est(text, pt)
+        self.cache[key] = w
+        return w
+
+    @staticmethod
+    def _est(text, pt):
+        w = 0.0
+        for ch in text:
+            w += pt * (1.02 if _is_full(ch) else 0.56)
+        return w * 25.4 / 72.0
+
+
+_BREAKERS = "、，；/与及（）()：: "
+
+
+def wrap_text_mm(text, max_w_mm, pt, meas):
+    """折行且绝不丢字符：分隔符（含"与/和/及"）留在前一段末尾，附字符硬断 + 守恒断言。
+    修复终审 Bug1：旧实现用 rstrip/lstrip 把"与"等分隔符吞掉（中央与市级授权→中央/市级授权）。"""
+    if not text:
+        return [""]
+    if meas.width_mm(text, pt) <= max_w_mm:
+        return [text]
+    breaks = set("、，；/与及和（）()：: ")
+    # 切分为保留分隔符的词段（分隔符留在前一段末尾，绝不丢弃）
+    segs, cur = [], ""
+    for ch in text:
+        cur += ch
+        if ch in breaks:
+            segs.append(cur)
+            cur = ""
+    if cur:
+        segs.append(cur)
+    # 按宽度贪心拼行
+    lines, line = [], ""
+    for seg in segs:
+        if meas.width_mm(line + seg, pt) <= max_w_mm or not line:
+            line += seg
+        else:
+            lines.append(line)
+            line = seg
+    if line:
+        lines.append(line)
+    # 仍超宽的行按字符精确硬断（保留所有字符）
+    final = []
+    for ln in lines:
+        while meas.width_mm(ln, pt) > max_w_mm and len(ln) > 1:
+            cut = len(ln) - 1
+            while cut > 1 and meas.width_mm(ln[:cut], pt) > max_w_mm:
+                cut -= 1
+            final.append(ln[:cut])
+            ln = ln[cut:]
+        final.append(ln)
+    # 孤字换行平衡：避免“…代表大\n会”这类单字成行
+    if len(final) == 2 and len(final[-1]) == 1 and len(text) >= 4:
+        mid = (len(text) + 1) // 2
+        for split in (mid - 1, mid, mid + 1):
+            if 1 <= split < len(text):
+                a, b = text[:split], text[split:]
+                if meas.width_mm(a, pt) <= max_w_mm and meas.width_mm(b, pt) <= max_w_mm:
+                    final = [a, b]
+                    break
+    if len(final) >= 2 and len(final[-1]) == 1 and len(final[-2]) >= 3:
+        moved = final[-2][-1] + final[-1]
+        if meas.width_mm(final[-2][:-1], pt) <= max_w_mm and meas.width_mm(moved, pt) <= max_w_mm:
+            final = final[:-2] + [final[-2][:-1], moved]
+    assert "".join(final) == text, f"折行丢失字符: {text!r} -> {final!r}"
+    return final
+
+
+# —— D. 节点/边视觉常量 ——
+NODE_STYLE = {
+    "actor":     dict(fc="#FFFFFF", ec="#262626", lw=0.8, ls="solid"),
+    "process":   dict(fc="#FFFFFF", ec="#262626", lw=0.8, ls="solid"),
+    "norm":      dict(fc="#F1F0EB", ec="#262626", lw=0.85, ls="solid", double=True),
+    "decision":  dict(fc="#EFECE6", ec="#1F1F1F", lw=1.0, ls="solid"),
+    "output":    dict(fc="#ECEFF2", ec="#262626", lw=0.8, ls="solid"),
+    "mechanism": dict(fc="#F4F3EE", ec="#262626", lw=0.8, ls="solid"),
+    "external":  dict(fc="#FFFFFF", ec="#666666", lw=0.8, ls=(0, (3.5, 2.0))),
+}
+EDGE_STYLE = {
+    "authorize": dict(color="#1F1F1F", lw=1.1, ls="solid", arrow="-|>"),
+    "flow":      dict(color="#262626", lw=0.85, ls="solid", arrow="-|>"),
+    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
+    "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
+    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2, 1, 2)), arrow="-|>"),
+    "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
+    "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
+}
+DEFAULT_KIND = "flow"
+KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回反馈",
+           "link": "衔接", "file": "报备/备案", "supervise": "监督"}
+
+
+def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
+                        print_width_mm=150.0, cjk_style="auto"):
+    """确定性网格框架图。返回 (fig, ax, node_texts, edge_texts, meta)，兼容 draw_graph。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+    from matplotlib.path import Path
+    from matplotlib import patheffects as PE
+
+    boundaries = set(boundaries or ())
+    W_mm = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    meas = _Measurer(cjk_style)
+
+    sec_ids = list(sections.keys()) if sections else []
+    sec_order = {sid: i for i, sid in enumerate(sec_ids)}
+    if not sec_ids and nodes:
+        # 无分区：单一带
+        sec_ids = ["_main"]
+        sections = {"_main": ""}
+        sec_order = {"_main": 0}
+        nodes = {nid: (sec if sec else "_main", *rest) for nid, (sec, *rest) in
+                 [(k, v) for k, v in nodes.items()]}
+
+    # 回流轨道
+    def _sec_of(nid):
+        return sec_order.get(nodes[nid][0], 0) if nid in nodes else 0
+    has_back = any(kind == "feedback" or _sec_of(s) > _sec_of(d)
+                   for s, d, _l, kind in edges if s in nodes and d in nodes)
+    RAIL_W = RAIL_W_ON if has_back else 0.0
+
+    BAND_X0 = MARGIN_X
+    BAND_X1 = W_mm - MARGIN_X - RAIL_W
+    BAND_W = BAND_X1 - BAND_X0
+    CONTENT_X0 = BAND_X0 + TITLE_COL_W
+    CONTENT_W = BAND_W - TITLE_COL_W
+
+    # —— 分区内 sub_rank 松弛 + 行分组 ——
+    sec_members = {sid: [nid for nid, nd in nodes.items() if nd[0] == sid] for sid in sec_ids}
+    sub_rank = {}
+    rows_of = {}          # sid -> list[list[nid]]
+    for sid, members in sec_members.items():
+        sr = {nid: 0 for nid in members}
+        for _ in range(len(members)):
+            changed = False
+            for s, d, _l, k in edges:
+                if k == "feedback" or s not in sr or d not in sr or s == d:
+                    continue
+                if sr[d] < sr[s] + 1:
+                    sr[d] = sr[s] + 1
+                    changed = True
+            if not changed:
+                break
+        cap = max(len(members) - 1, 0)
+        for nid in sr:
+            sr[nid] = min(sr[nid], cap)
+        sub_rank.update(sr)
+
+    # 根治同列叠节点造成的"跨层入线穿框"：凡被跨分区前向边指向的节点，强制排到本区第 0 子行
+    node_sec0 = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
+    for (s, d, _l, k) in edges:
+        if k == "feedback" or s not in nodes or d not in nodes:
+            continue
+        if node_sec0.get(d, 0) > node_sec0.get(s, 0) and sub_rank.get(d, 0) > 0:
+            sub_rank[d] = 0
+    # 归一后重新分组
+    for sid, members in sec_members.items():
+        present = [nid for nid in members if nid in sub_rank]
+        maxr = max((sub_rank[nid] for nid in present), default=0)
+        rows = [[nid for nid in members if sub_rank.get(nid) == r] for r in range(maxr + 1)]
+        rows_of[sid] = [r for r in rows if r]
+
+    # —— 节点文字与尺寸（两遍：先算每行 k 与 slot_w，再定 node_w/h）——
+    def node_text_lines(nid, tw):
+        _sec, label, ntype, nmeta = nodes[nid]
+        lines = wrap_text_mm(label, tw, MAIN_PT, meas)
+        if isinstance(nmeta, dict) and nmeta.get("expand") and nmeta.get("lines"):
+            for item in nmeta["lines"]:
+                lines += wrap_text_mm("· " + str(item), tw, MAIN_PT, meas)
+        return lines
+
+    # 第一遍：计算各分区各行几何
+    band_layout = {}      # sid -> dict(rows=[ (row_h, [ (nid,x,w) ...]) ], band_h)
+    pos = {}              # nid -> (x, y, w, h)
+    node_sec = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
+
+    # 先按内容算每带高度
+    for sid in sec_ids:
+        rows = rows_of[sid]
+        row_spec = []
+        band_content_h = 0.0
+        for ri, row in enumerate(rows):
+            k = len(row)
+            inner = CONTENT_W - 2 * PAD_X
+            slot_w = (inner - NODE_GAP_X * (k - 1)) / k if k else inner
+            cells = []
+            row_max_h = 0.0
+            for nid in row:
+                _sec, label, ntype, nmeta = nodes[nid]
+                avail = max(10.0, slot_w - 2 * TEXT_PAD_X)
+                if k == 1:
+                    nat = meas.width_mm(label, MAIN_PT)
+                    node_w = min(slot_w, max(nat + 10.0, 36.0))
+                    avail = max(10.0, node_w - 2 * TEXT_PAD_X)
+                else:
+                    node_w = slot_w
+                lines = node_text_lines(nid, avail)
+                th = len(lines) * MAIN_PT * LINE_FACTOR * 25.4 / 72.0
+                node_h = max(9.0, th + 4.8)
+                row_max_h = max(row_max_h, node_h)
+                cells.append((nid, node_w, lines, avail))
+            row_spec.append((row_max_h, cells, slot_w))
+            band_content_h += row_max_h
+        band_content_h += SUB_ROW_GAP * max(len(rows) - 1, 0)
+        # 标题栏高度下限
+        title_lines = wrap_text_mm(sections[sid] or "", TITLE_COL_W - 4.0, TITLE_PT, meas) \
+            if sections.get(sid) else [""]
+        title_h = len(title_lines) * TITLE_PT * LINE_FACTOR * 25.4 / 72.0 + 6.0
+        band_h = max(band_content_h + 2 * BAND_PAD_Y, title_h)
+        band_layout[sid] = (band_h, band_content_h, row_spec, title_lines)
+
+    # 分区数 = sec_ids 顺序
+    nsec = len(sec_ids)
+
+    # —— 先算每个节点在带内的"局部坐标"（x 与 y_local 与间隙无关，可先定）——
+    loc = {}
+    for sid in sec_ids:
+        band_h, band_content_h, row_spec, _tl = band_layout[sid]
+        off = (band_h - band_content_h) / 2.0
+        ry = off
+        for (row_h, cells, slot_w) in row_spec:
+            row_total = slot_w * len(cells) + NODE_GAP_X * (len(cells) - 1)
+            x_start = CONTENT_X0 + PAD_X + max(0.0, (CONTENT_W - 2 * PAD_X - row_total) / 2.0)
+            cxp = x_start
+            for (nid, node_w, lines, avail) in cells:
+                nx = cxp + (slot_w - node_w) / 2.0
+                nh = row_h
+                ny = ry
+                loc[nid] = (nx, ny, node_w, nh)
+                cxp += slot_w + NODE_GAP_X
+            ry += row_h + SUB_ROW_GAP
+
+    cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
+    node_sec = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
+    col_idx = {}   # nid -> (sid, row_idx, col_idx)，供“同行紧邻直线”判定
+    for sid, rows in rows_of.items():
+        for ri, row in enumerate(rows):
+            for ci, nid in enumerate(row):
+                col_idx[nid] = (sid, ri, ci)
+
+    # —— 修复 4：统计每个分区间隙内的"横向总线"数，动态拉高该间隙 ——
+    from collections import defaultdict
+    gap_buses = defaultdict(list)      # 间隙 g（sec g 与 g+1 之间）→ 需在此拐弯的跨区前向边
+    for (s, d, lab, kind) in edges:
+        if s not in loc or d not in loc or kind == "feedback":
+            continue
+        ss, sd = node_sec[s], node_sec[d]
+        if sd > ss and abs(cx_of[s] - cx_of[d]) > 2.0:
+            gap_buses[ss].append((s, d, lab, kind))
+    gap_h = {}
+    for g in range(max(nsec - 1, 0)):
+        n = len(gap_buses[g])
+        gap_h[g] = max(9.5, 5.0 + 4.8 * n)
+
+    # —— 第二遍：按动态间隙纵向堆叠，落全局坐标，记录各带上下沿 ——
+    cursor_y = MARGIN_Y
+    band_top, band_bottom = [], []
+    band_boxes = []
+    pos = {}
+    for i, sid in enumerate(sec_ids):
+        band_h = band_layout[sid][0]
+        band_top.append(cursor_y)
+        band_bottom.append(cursor_y + band_h)
+        band_boxes.append((sid, BAND_X0, cursor_y, BAND_W, band_h))
+        for nid in nodes:
+            if node_sec[nid] == i:
+                lx, ly, lw, lh = loc[nid]
+                pos[nid] = (lx, cursor_y + ly, lw, lh)
+        if i < nsec - 1:
+            cursor_y += band_h + gap_h[i]
+        else:
+            cursor_y += band_h
+
+    kinds_used = [k for k in EDGE_STYLE if any(e[3] == k for e in edges)]
+    legend_h = 6.5 if len(kinds_used) >= 2 else 0.0
+    H_mm = cursor_y + MARGIN_Y + legend_h
+
+    fig, ax = plt.subplots(figsize=(W_mm / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W_mm), ylim=(H_mm, 0))
+    ax.axis("off")
+
+    # 画分区带（zorder=0）
+    for sid, x0, y0, bw, bh in band_boxes:
+        dashed = sid in boundaries
+        content_fc = "#FCFCFB" if dashed else "#F8F7F4"
+        title_fc = "#F3F2EE" if dashed else "#EFEEE9"
+        ec = "#8C8C8C" if dashed else "#D4D2CA"
+        ls = (0, (4, 2.2)) if dashed else "solid"
+        lw = 0.8 if dashed else 0.6
+        # 内容区
+        ax.add_patch(Rectangle((CONTENT_X0, y0), BAND_X1 - CONTENT_X0, bh,
+                               facecolor=content_fc, edgecolor="none", zorder=0))
+        # 标题栏
+        ax.add_patch(Rectangle((x0, y0), TITLE_COL_W, bh,
+                               facecolor=title_fc, edgecolor="none", zorder=0))
+        # 外框
+        ax.add_patch(Rectangle((x0, y0), bw, bh, facecolor="none", edgecolor=ec,
+                               linewidth=lw, linestyle=ls, zorder=1))
+        # 标题栏右分隔线
+        ax.plot([CONTENT_X0, CONTENT_X0], [y0, y0 + bh], color="#D4D2CA",
+                linewidth=0.5, zorder=1)
+        title_lines = wrap_text_mm(sections[sid] or "", TITLE_COL_W - 4.0, TITLE_PT, meas) \
+            if sections.get(sid) else [""]
+        if title_lines and title_lines != [""]:
+            ax.text(x0 + TITLE_COL_W / 2, y0 + bh / 2, "\n".join(title_lines),
+                    ha="center", va="center", fontsize=TITLE_PT, color="#222222",
+                    fontweight="bold", zorder=7, linespacing=1.2)
+
+    # 画节点（zorder=3）+ 文字（zorder=4）
+    node_texts = []
+    box_list = []
+    for nid, (x, y, w, h) in pos.items():
+        box_list.append((x, y, w, h))
+        _sec, label, ntype, nmeta = nodes[nid]
+        st = dict(NODE_STYLE.get(ntype, NODE_STYLE["process"]))
+        if ntype == "external" or _sec in boundaries:
+            st = dict(NODE_STYLE["external"])
+        ax.add_patch(FancyBboxPatch((x, y), w, h,
+                                    boxstyle="round,pad=0,rounding_size=1.2",
+                                    facecolor=st["fc"], edgecolor=st["ec"],
+                                    linewidth=st["lw"], linestyle=st["ls"], zorder=3))
+        if st.get("double"):
+            inset = 0.8
+            ax.add_patch(FancyBboxPatch((x + inset, y + inset), w - 2 * inset, h - 2 * inset,
+                                        boxstyle="round,pad=0,rounding_size=1.0",
+                                        facecolor="none", edgecolor="#4A4A4A",
+                                        linewidth=0.45, linestyle="solid", zorder=3))
+        lines = node_text_lines(nid, max(10.0, w - 2 * TEXT_PAD_X))
+        t = ax.text(x + w / 2, y + h / 2, "\n".join(lines), ha="center", va="center",
+                    fontsize=MAIN_PT, color="#1F1F1F", zorder=4, linespacing=1.18)
+        node_texts.append(t)
+
+    # —— E. 连线路由（修复 3+4：总线严格落间隙、垂直穿越走无碰撞中缝、标签分位错位 + 碰撞避让）——
+    edge_texts = []
+    edge_polys = {}
+    edges_drawn = 0
+    rail_idx = 0
+    placed_labels = []
+    _dbg_edges = []
+    pending_labels = []         # 两遍式：先画边、再统一放标签
+    drawn_verticals = []        # 已画竖段 (x,y0,y1)，供去冲突
+    all_verticals = []          # [(x, ymin, ymax, edge_id)] 全图竖直段（标签避让）
+    gap_verticals = defaultdict(list)   # gap -> [(source_id, x)]
+    node_boxes_mm = [pos[n] for n in pos]
+
+    def _box_hit(box, boxes, pad=1.2):
+        x, y, w, h = box
+        for (bx, by, bw, bh) in boxes:
+            if not (x + w + pad < bx or bx + bw + pad < x or
+                    y + h + pad < by or by + bh + pad < y):
+                return True
+        return False
+
+    def _clear_descend(x, y_from, y_to, target_nid):
+        lo, hi = min(y_from, y_to), max(y_from, y_to)
+        for nid, (bx, by, bw, bh) in pos.items():
+            if nid == target_nid:
+                continue
+            if bx - 2.5 <= x <= bx + bw + 2.5 and by < hi and (by + bh) > lo:
+                return False
+        return True
+
+    def _gutter_x(cx_d, y_from, y_to, target_nid):
+        if _clear_descend(cx_d, y_from, y_to, target_nid):
+            return cx_d
+        cands = [cx_d, cx_d - 6, cx_d + 6, cx_d - 12, cx_d + 12, cx_d - 18, cx_d + 18]
+        for nid, (bx, by, bw, bh) in pos.items():
+            if nid == target_nid:
+                continue
+            cands += [bx - 3.5, bx + bw + 3.5, bx - 6.0, bx + bw + 6.0]
+        cands += [CONTENT_X0 + 2.0, BAND_X1 - 2.0]
+        cands = [c for c in cands if CONTENT_X0 + 1.0 <= c <= BAND_X1 - 1.0]
+        for c in sorted(set(cands), key=lambda c: abs(c - cx_d)):
+            if _clear_descend(c, y_from, y_to, target_nid):
+                return c
+        return cx_d
+
+    def _bus_in_gap(g, k, n):
+        lo = band_bottom[g] + 3.5
+        hi = band_top[g + 1] - 3.5
+        if hi <= lo + 0.1:
+            return (band_bottom[g] + band_top[g + 1]) / 2.0
+        step = min(4.5, (hi - lo) / max(n, 1))
+        start = (lo + hi) / 2.0 - (n - 1) * step / 2.0
+        return max(min(start + k * step, hi), lo)
+
+    def _label_box(lab, x, y, ha):
+        lw = meas.width_mm(lab, EDGE_PT) + 1.5
+        lh = EDGE_PT * 1.6 * 25.4 / 72.0
+        lx = x - lw / 2 if ha == "center" else (x if ha == "left" else x - lw)
+        return (lx, y - lh / 2, lw, lh)
+
+    def _vseg_hit_box(box, eid):
+        lx, ly, lw, lh = box
+        for (x, y0, y1, e) in all_verticals:
+            if e == eid:
+                continue
+            if (lx - 2.2) <= x <= (lx + lw + 2.2) and y0 <= (ly + lh / 2) <= y1:
+                return True
+        return False
+
+    def _place_label(lab, points, eid):
+        """微调2：水平段标签垂直居中骑线(va=center,y=line)，并避开节点框/已放标签/其它边竖段。"""
+        best = None
+        for i in range(len(points) - 1):
+            (x1, y1), (x2, y2) = points[i], points[i + 1]
+            if abs(y1 - y2) < 0.6:
+                L = abs(x2 - x1)
+                if best is None or L > best[0]:
+                    best = (L, min(x1, x2), max(x1, x2), y1)
+        if best and best[0] >= 6.0:
+            _L, x0, x1, y = best
+            lw = meas.width_mm(lab, EDGE_PT) + 2.0
+            for q in (0.5, 0.26, 0.74, 0.18, 0.82, 0.38, 0.62):
+                lx = x0 + (x1 - x0) * q
+                box = (lx - lw / 2, y - 1.8, lw, 3.6)
+                if (not _box_hit(box, node_boxes_mm) and not _box_hit(box, placed_labels)
+                        and not _vseg_hit_box(box, eid)):
+                    placed_labels.append(box)
+                    return (lx, y, "center")
+            lx = x0 + (x1 - x0) * 0.5
+            placed_labels.append((lx - lw / 2, y - 1.8, lw, 3.6))
+            return (lx, y, "center")
+        # 纯垂直线：标签放竖直段中点，右偏 2.5mm(ha=left)，不骑竖线
+        seg = points[len(points) // 2]
+        _h = len(points) // 2
+        nxt = points[_h + 1] if _h + 1 < len(points) else points[-1]
+        vx = seg[0]
+        my = (seg[1] + nxt[1]) / 2 if nxt[1] != seg[1] else (points[0][1] + points[-1][1]) / 2
+        for off, ha in ((2.5, "left"), (3.5, "left"), (-2.5, "right"), (-3.5, "right")):
+            lx = vx + off
+            box = _label_box(lab, lx, my, ha)
+            if not _box_hit(box, node_boxes_mm) and not _box_hit(box, placed_labels):
+                placed_labels.append(box)
+                return (lx, my, ha)
+        box = _label_box(lab, vx + 2.5, my, "left")
+        placed_labels.append(box)
+        return (vx + 2.5, my, "left")
+
+    def add_edge(pts, kind, lab, eid=""):
+        nonlocal edges_drawn
+        clean = [pts[0]]
+        for p in pts[1:]:
+            if abs(p[0] - clean[-1][0]) > 1e-4 or abs(p[1] - clean[-1][1]) > 1e-4:
+                clean.append(p)
+        pts = clean
+        est = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND])
+        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
+        arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
+                              linewidth=est["lw"], color=est["color"],
+                              linestyle=est["ls"], zorder=5, shrinkA=0, shrinkB=0)
+        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
+                              PE.Normal()])
+        ax.add_patch(arr)
+        edges_drawn += 1
+        edge_polys[tuple(tuple(p) for p in pts)] = pts
+        _dbg_edges.append((eid, kind, list(pts)))
+        # 收集竖直段（|x1-x2|<0.6 且 |y2-y1|>1.0），供两遍式标签避让
+        for i in range(len(pts) - 1):
+            (x1, y1), (x2, y2) = pts[i], pts[i + 1]
+            if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
+                all_verticals.append((x1, min(y1, y2), max(y1, y2), eid))
+        if lab:
+            pending_labels.append((lab, pts, eid))
+
+    # —— 分区前向边按"纯垂直 / 带折弯"两趟布线（微调1），同目标共线（微调3）——
+    # —— 分类：回流 / 同层横向 / 正向（跨区 或 同区跨子行）——
+    back_edges, same_edges, fwd_edges = [], [], []
+    for (s, d, lab, kind) in edges:
+        if s not in pos or d not in pos:
+            continue
+        ss, sd = node_sec[s], node_sec[d]
+        sub_s, sub_d = sub_rank.get(s, 0), sub_rank.get(d, 0)
+        if kind == "feedback" or sd < ss or (sd == ss and sub_d < sub_s):
+            back_edges.append((s, d, lab, kind))
+        elif sd == ss and sub_d == sub_s:
+            same_edges.append((s, d, lab, kind))
+        else:
+            fwd_edges.append((s, d, lab, kind))
+
+    # —— 微调1：同节点多边端口对称分离（根治“视觉焊死/假箭头/梯子”）——
+    out_fwd, in_fwd = defaultdict(list), defaultdict(list)
+    for (s, d, lab, kind) in fwd_edges:
+        out_fwd[s].append(d); in_fwd[d].append(s)
+    exit_x, enter_x = {}, {}
+    for s, ds in out_fwd.items():
+        dsu = sorted(set(ds), key=lambda dd: cx_of[dd]); sw = pos[s][2]; cs = cx_of[s]; m = len(dsu)
+        step = min(10.0, (sw - 14.0) / (m - 1)) if m > 1 else 0.0
+        for i, dd in enumerate(dsu):
+            ox = (cs + (i - (m - 1) / 2.0) * step) if m > 1 else cs
+            exit_x[(s, dd)] = min(max(ox, pos[s][0] + 5.0), pos[s][0] + sw - 5.0)
+    for dd, ss_ in in_fwd.items():
+        ssu = sorted(set(ss_), key=lambda s: cx_of[s]); dw = pos[dd][2]; cd = cx_of[dd]; m = len(ssu)
+        step = min(10.0, (dw - 14.0) / (m - 1)) if m > 1 else 0.0
+        for i, s in enumerate(ssu):
+            ix = (cd + (i - (m - 1) / 2.0) * step) if m > 1 else cd
+            enter_x[(s, dd)] = min(max(ix, pos[dd][0] + 5.0), pos[dd][0] + dw - 5.0)
+    # 全局端口防焊：每个间隙内所有跨列边的入点，与其它边的出点/入点至少错开 6mm
+    gap_exits = defaultdict(list)
+    for (s, d, lab, kind) in fwd_edges:
+        if node_sec[d] > node_sec[s]:
+            gap_exits[node_sec[s]].append((s, d))
+    for g, pairs in gap_exits.items():
+        exit_map = {(a, b): exit_x[(a, b)] for (a, b) in pairs}
+        for (s, d) in pairs:
+            if abs(cx_of[s] - cx_of[d]) < 2.0:
+                continue
+            dx, dy, dw, dh = pos[d]
+            forbidden = [x for (a, b), x in exit_map.items() if (a, b) != (s, d)]
+            forbidden += [enter_x[(a, b)] for (a, b) in pairs if (a, b) != (s, d) and b == d]
+            cur = enter_x[(s, d)]
+            if any(abs(cur - fx) < 6.0 for fx in forbidden):
+                direction = 1.0 if cx_of[s] > cx_of[d] else -1.0
+                cands = [min(max(cur + direction * off, dx + 5.0), dx + dw - 5.0)
+                         for off in (9.0, 12.0, 15.0, -9.0, -12.0)]
+                best = next((c for c in cands if all(abs(c - fx) >= 6.0 for fx in forbidden)),
+                            max(cands, key=lambda c: min((abs(c - fx) for fx in forbidden), default=99.0)))
+                enter_x[(s, d)] = best
+
+    # —— 微调3：间隙总线排序（右→左在上、左→右在下）+ 同目标共享中线 ——
+    cross = [e for e in fwd_edges if node_sec[e[1]] > node_sec[e[0]]]
+    bus_y_of = {}
+    gap_groups = defaultdict(list)
+    for e in cross:
+        gap_groups[node_sec[e[0]]].append(e)
+    from collections import Counter
+    for g, lst in gap_groups.items():
+        tcount = Counter(e[1] for e in lst)
+        for (s, d, lab, kind) in lst:
+            if tcount[d] == len(lst) and len(lst) >= 2:
+                bus_y_of[(s, d)] = (band_bottom[g] + band_top[g + 1]) / 2.0
+        rest = [e for e in lst if (e[0], e[1]) not in bus_y_of]
+        rest.sort(key=lambda e: 0 if cx_of[e[0]] > cx_of[e[1]] else 1)
+        for i, e in enumerate(rest):
+            bus_y_of[(e[0], e[1])] = _bus_in_gap(g, i, max(len(rest), 1))
+
+    def _draw_forward(s, d, lab, kind):
+        nonlocal rail_idx
+        ss, sd = node_sec[s], node_sec[d]
+        sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
+        ex, tx = exit_x[(s, d)], enter_x[(s, d)]
+        by = bus_y_of.get((s, d))
+        if by is None:
+            lo, hi = sy + sh + 2.0, dy - 2.0
+            by = (lo + hi) / 2 if hi > lo else (sy + sh + dy) / 2
+        eid = "%s>%s" % (s, d)
+        if not _clear_descend(tx, by, dy, d):
+            tx = _gutter_x(tx, by, dy, d)
+        top_clear = _clear_descend(tx, by, dy, d)
+        if top_clear:
+            if abs(ex - tx) < 0.6 and _clear_descend(ex, sy + sh, dy, d):
+                pts = [(ex, sy + sh), (tx, dy)]
+            else:
+                pts = [(ex, sy + sh), (ex, by), (tx, by), (tx, dy)]
+        else:
+            # 顶边被同列叠节点挡住：走无碰撞中缝列下探，再贴目标顶水平折入
+            gx = _gutter_x(cx_of[d], by, dy, d)
+            if _clear_descend(gx, by, dy, d):
+                jog = max(dy - 1.6, by + 2.0)
+                pts = [(ex, sy + sh), (ex, by), (gx, by), (gx, jog), (cx_of[d], jog), (cx_of[d], dy)]
+            else:
+                # 仍无解：右侧回流轨道兜底（绝不穿框）
+                rx = BAND_X1 + 3.5 + rail_idx * 2.2
+                rail_idx += 1
+                sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
+                pts = [sp, (rx, sp[1]), (rx, tp[1]), tp]
+        add_edge(pts, kind, lab, eid=eid)
+        for i in range(len(pts) - 1):
+            (x1, y1), (x2, y2) = pts[i], pts[i + 1]
+            if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
+                drawn_verticals.append((x1, min(y1, y2), max(y1, y2)))
+
+    for (s, d, lab, kind) in sorted(fwd_edges, key=lambda e: 0 if abs(cx_of[e[0]] - cx_of[e[1]]) < 2.0 else 1):
+        _draw_forward(s, d, lab, kind)
+
+    # 回流 / 同层横向
+    for (s, d, lab, kind) in back_edges:
+        sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
+        rx = BAND_X1 + 3.5 + rail_idx * 2.2
+        rail_idx += 1
+        sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
+        add_edge([sp, (rx, sp[1]), (rx, tp[1]), tp], kind, lab, eid="%s>%s" % (s, d))
+    for (s, d, lab, kind) in same_edges:
+        sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
+        cs_, ds_ = col_idx.get(s), col_idx.get(d)
+        adjacent = bool(cs_ and ds_ and cs_[0] == ds_[0] and cs_[1] == ds_[1]
+                        and abs(cs_[2] - ds_[2]) == 1)
+        sp = (sx + sw, sy + sh / 2); tp = (dx, dy + dh / 2)
+        if dx < sx:
+            sp, tp = (sx, sy + sh / 2), (dx + dw, dy + dh / 2)
+        if adjacent or abs(sp[0] - tp[0]) < 0.8:
+            # 同行紧邻：干净水平直箭头（侧边中点→侧边中点），不再画顶部小钩
+            add_edge([sp, tp], kind, lab, eid="%s>%s" % (s, d))
+        else:
+            my = sy - 2.5
+            add_edge([sp, (sp[0], my), (tp[0], my), tp], kind, lab, eid="%s>%s" % (s, d))
+
+    # —— 微调2：第二遍统一放标签（此时 all_verticals 完整，可避让所有竖段）——
+    for (lab, pts, eid) in pending_labels:
+        r = _place_label(lab, pts, eid)
+        if len(r) == 3:
+            lx, ly, ha = r
+        else:
+            lx, ly = r[0], r[1]; ha = "center"
+        lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT, color="#333333", zorder=6)
+        lt.set_path_effects([PE.withStroke(linewidth=3.4, foreground="white")])
+        edge_texts.append(lt)
+
+    # 底部极简图例
+    if legend_h:
+        ly = H_mm - legend_h / 2
+        import collections
+        items = [k for k in ("authorize", "flow", "guide", "feedback", "link", "file", "supervise")
+                 if k in kinds_used]
+        total_w = sum(len(KIND_CN.get(k, k)) * MAIN_PT * 1.0 + 14 for k in items)
+        x = max(MARGIN_X, (W_mm - total_w) / 2)
+        for k in items:
+            est = EDGE_STYLE[k]
+            ax.plot([x, x + 9], [ly, ly], color=est["color"], linewidth=est["lw"],
+                    linestyle=est["ls"], zorder=6)
+            ax.annotate("", xy=(x + 11, ly), xytext=(x + 9, ly),
+                        arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
+            t = ax.text(x + 13, ly, KIND_CN.get(k, k), ha="left", va="center",
+                        fontsize=EDGE_PT, color="#333333", zorder=6)
+            x += 14 + len(KIND_CN.get(k, k)) * MAIN_PT * 1.0
+        # 图例文字不纳入 node_texts/edge_texts 的重叠检测主集，但已绘制
+
+    meta = {
+        "engine": "grid",
+        "canvas_in": [round(W_mm / MM_PER_IN, 2), round(H_mm / MM_PER_IN, 2)],
+        "canvas_mm": [round(W_mm, 1), round(H_mm, 1)],
+        "aspect_ratio": round(W_mm / max(H_mm, 1e-6), 2),
+        "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
+                  for nid, v in pos.items()},
+        "box_list": box_list,
+        "edges_drawn": edges_drawn,
+        "edge_crossings": _count_crossings(edge_polys.values()),
+    }
+    return fig, ax, node_texts, edge_texts, meta
+
+
+def _count_crossings(polys):
+    polys = [p for p in polys if p and len(p) >= 2]
+
+    def ccw(A, B, C):
+        return (C[1] - A[1]) * (B[0] - A[0]) - (B[1] - A[1]) * (C[0] - A[0])
+
+    def hit(p1, p2, p3, p4):
+        return ccw(p1, p3, p4) * ccw(p2, p3, p4) < 0 and ccw(p1, p2, p3) * ccw(p1, p2, p4) < 0
+
+    n = len(polys)
+    crossed = 0
+    for a in range(n):
+        for b in range(a + 1, n):
+            pa, pb = polys[a], polys[b]
+            if any(hit(pa[i], pa[i + 1], pb[j], pb[j + 1])
+                   for i in range(len(pa) - 1) for j in range(len(pb) - 1)):
+                crossed += 1
+    return crossed

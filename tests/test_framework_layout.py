@@ -54,7 +54,7 @@ def test_four_modes_clean():
                 mg = json.loads((outg / "framework_summary.json").read_text(encoding="utf-8"))
                 n_edges = len(json.loads(Path(str(f)).read_text(encoding="utf-8")).get("edges", []))
                 if FL.has_dot() or importlib_has_d2():
-                    assert mg.get("layout_engine") in ("d2", "graphviz"), \
+                    assert mg.get("layout_engine") in ("grid", "d2", "graphviz"), \
                         f"{mode} 未走矢量引擎: {mg.get('layout_engine')}"
                     assert len(mg.get("relations", [])) == n_edges, f"{mode} 矢量关系不全"
             # matplotlib 兜底路径：布局干净/文字不重叠/连线数契约
@@ -103,7 +103,7 @@ def test_d2_no_text_overlap():
         svg = (out / "framework.svg").read_text(encoding="utf-8")
         eng = json.loads((out / "framework_summary.json").read_text(encoding="utf-8")).get("layout_engine")
         c, smp = G.svg_text_overlaps(svg)
-        assert eng in ("d2", "graphviz"), f"{mode_key} 矢量默认应走 d2/graphviz，实际 {eng}"
+        assert eng in ("grid", "d2", "graphviz"), f"{mode_key} 矢量/网格默认应走 grid/d2/graphviz，实际 {eng}"
         assert c == 0, f"{mode_key} 矢量文字重叠 {c} 处 {smp[:3]}"
         shutil.rmtree(out, ignore_errors=True)
 
