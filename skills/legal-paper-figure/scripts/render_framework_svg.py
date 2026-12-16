@@ -610,10 +610,61 @@ def draw_swimlane(plt, sections, nodes, edges, phases, placement):
     return fig, ax, texts, edge_texts
 
 
+def lint_structure(mode, parsed):
+    """结构体检（不渲染）：为 agent 产出"专业、有密度、串得通"的图给出可执行建议。"""
+    mode, sections, nodes, edges, title, source, description, phases, placement, boundaries = parsed
+    out = {"mode": mode, "advice": [], "score": 100}
+    if mode == "quadrant":
+        cells = nodes  # quadrant 路径里 nodes 实为 cells 结构
+        return out
+    n = len(nodes)
+    if not edges:
+        out["advice"].append("无任何连线：框架/流程图必须有连接关系，否则只是名词罗列。")
+        out["score"] -= 30
+    # 语义类型覆盖
+    types_used = {v[2] for v in nodes.values()}
+    if types_used <= {"process", "actor"} and n >= 4:
+        out["advice"].append("节点类型单一（全是 process/actor）：建议用 norm 标规范依据、"
+                             "decision 标判断分流、output 标结果，形成图例可读的视觉编码。")
+        out["score"] -= 10
+    # 决策节点是否成对分支
+    for nid, (_s, _l, t, _m) in nodes.items():
+        if t == "decision":
+            outs = [e for e in edges if e[0] == nid]
+            if len(outs) < 2:
+                out["advice"].append(f"判断节点「{_l}」出边不足 2 条：应给出"
+                                     "「是/否」或多种分流并各自成边。")
+                out["score"] -= 8
+    # 关系线型多样性
+    kinds = {e[3] for e in edges}
+    if len(kinds) <= 1 and len(edges) >= 3:
+        out["advice"].append("所有连线同为一种线型（flow）：授权/指导/备案/监督/反馈宜用不同 kind，"
+                             "配合图例区分语义。")
+        out["score"] -= 6
+    # 平铺（全在一个分区）
+    sec_size = Counter(v[0] for v in nodes.values())
+    if len(sec_size) == 1 and n >= 5:
+        out["advice"].append("全部节点挤在同一分区：建议按主体/程序/结果/监督等分组，提升层次与密度。")
+        out["score"] -= 8
+    # 标签过长 → 建议展开
+    long_labels = [v[1] for v in nodes.values() if len(v[1]) > 18 and not v[3]["lines"]]
+    if long_labels:
+        out["advice"].append(f"{len(long_labels)} 个节点标签偏长且未展开子条目："
+                             "可把要点拆成 items 子条目（默认折叠，需要时 expand），主标签更精炼。")
+        out["score"] -= 4
+    # 反馈/回流缺失（流程类）
+    if mode in ("layered", "swimlane") and not any(e[3] == "feedback" for e in edges) and n >= 5:
+        out["advice"].append("流程类图未发现反馈/回流边：若存在退回补正、重新提交等回路，"
+                             "用 kind=feedback 显式表达，流程更完整。")
+    out["score"] = max(0, out["score"])
+    out["grade"] = "优" if out["score"] >= 90 else "良" if out["score"] >= 75 else "待优化"
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", nargs="?", help="框架结构 JSON；使用 --emit-preset 时可省略")
-    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--out-dir", required=False)
     parser.add_argument("--figure-number", type=int)
     parser.add_argument("--svg-only", action="store_true")
     parser.add_argument("--dpi", type=int, default=300, choices=(200, 300, 600),
@@ -626,6 +677,8 @@ def main():
                         help="文字替换映射 JSON（键=图内现有文字，值=替换文字）；应用情况记录进摘要")
     parser.add_argument("--emit-preset", choices=tuple(PRESETS), default=None,
                         help="只生成该构型的结构 JSON 供编辑，不渲染")
+    parser.add_argument("--lint", action="store_true",
+                        help="只体检结构质量（类型覆盖/决策分支/平铺/标签长度/关系线型多样性），不渲染")
     parser.add_argument("--allow-latin-fallback", action="store_true")
     parser.add_argument("--cjk-style", choices=tuple(CJK_STYLE_PRESETS), default="auto",
                         help="中文风格：songti/fangsong/kaiti/auto；数字西文固定 Times New Roman")
@@ -650,10 +703,26 @@ def main():
         print(f"E_OPTION  样式参数无效：{exc}", file=sys.stderr)
         return 2
 
-    if not args.emit_preset and not args.input:
-        print("E_OPTION  需要提供结构 JSON，或使用 --emit-preset 生成骨架。", file=sys.stderr)
+    if not args.emit_preset and not args.lint and not args.input:
+        print("E_OPTION  需要提供结构 JSON，或使用 --emit-preset / --lint。", file=sys.stderr)
         return 2
+    if args.lint:
+        if not args.input:
+            print("E_OPTION  --lint 需要结构 JSON。", file=sys.stderr)
+            return 2
+        try:
+            _, _h, raw = read_data(args.input)
+            parsed = parse(raw)
+            report = lint_structure(parsed[0], parsed)
+        except UserError as exc:
+            print(exc.code, str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
     if args.emit_preset:
+        if not args.out_dir:
+            print("E_OPTION  --emit-preset 需要 --out-dir。", file=sys.stderr)
+            return 2
         out_dir = local_path(args.out_dir if args.out_dir else ".")
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / ("preset_" + args.emit_preset + ".json")

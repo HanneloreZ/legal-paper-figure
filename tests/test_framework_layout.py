@@ -64,6 +64,21 @@ def test_no_dot_fallback_no_overlap():
         return ix*iy
     assert all(ovl(ps[i], ps[j]) == 0 for i in range(len(ps)) for j in range(i+1, len(ps))), "回退布局有框重叠"
 
+def test_lint_guidance():
+    sys.path.insert(0, str(SCRIPTS))
+    import render_framework_svg as RF
+    # 富结构应高分、无"无连线"类硬伤
+    rich = json.loads((SAMPLES["semantic"]).read_text(encoding="utf-8"))
+    rep = RF.lint_structure(*[RF.parse(rich)[0], RF.parse(rich)])
+    assert rep["score"] >= 85, rep
+    # 无连线必须报警
+    flat = {"layout":"governance","title":"t","groups":[{"id":"g","label":"组"}],
+            "nodes":[{"id":"a","label":"甲","section":"g"}],"edges":[]}
+    fp = RF.parse(flat)
+    rep2 = RF.lint_structure(fp[0], fp)
+    assert any("连线" in a for a in rep2["advice"]), rep2
+
+
 if __name__ == "__main__":
-    test_four_modes_clean(); test_no_dot_fallback_no_overlap()
+    test_four_modes_clean(); test_no_dot_fallback_no_overlap(); test_lint_guidance()
     print("framework layout tests PASS  (dot available:", FL.has_dot(), ")")
