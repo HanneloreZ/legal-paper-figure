@@ -869,6 +869,8 @@ def main():
     parser.add_argument("--svg-only", action="store_true")
     parser.add_argument("--dpi", type=int, default=300, choices=(200, 300, 600),
                         help="位图导出分辨率，默认 300；投稿需高清可选 600")
+    parser.add_argument("--splines", default="polyline", choices=("polyline", "ortho", "none"),
+                    help="graphviz 连线路由：默认 polyline（稳定 0 重叠）；ortho 为实验性直角，HTML 展开标签下会降级")
     parser.add_argument("--self-check-mm", dest="self_check_mm", type=float, default=0,
                         help="额外输出按该版宽实寸排版的 self_check.png，供 Word 1:1 目检")
     parser.add_argument("--min-font-pt", dest="min_font_pt", type=float, default=9.0,
@@ -1007,12 +1009,15 @@ def main():
                                 for nid, (sec, lbl, t, m) in nodes.items()}
                     gv_edges = [(s, d, _ov(lab), k) for s, d, lab, k in edges]
             fontname = _gv_font_for(args.cjk_style)
-            dot_src = FRAMEWORK_GV.build_dot(mode, sections, gv_nodes, gv_edges, boundaries, title, fontname)
+            dot_src = FRAMEWORK_GV.build_dot(mode, sections, gv_nodes, gv_edges, boundaries, title, fontname, getattr(args, "splines", "polyline"))
             with output_directory(args.out_dir, checked) as destination:
                 res = FRAMEWORK_GV.render(dot_src, destination, "framework", dpi=args.dpi, timeout=20)
                 if res.get("ok"):
                     svg = FRAMEWORK_GV.postprocess_svg(res["svg"].read_text(encoding="utf-8"), fontname)
                     res["svg"].write_text(svg, encoding="utf-8")
+                    # 用带光晕样式的 SVG 重出 PNG，使预览也消除"文字压线"（有 rsvg-convert 时）
+                    if not args.svg_only:
+                        FRAMEWORK_GV.svg_to_png(res["svg"], destination / "framework.png", dpi=args.dpi)
                     if not args.svg_only and res.get("png") is None:
                         raise UserError("E_LAYOUT", "graphviz PNG 渲染失败：" + res.get("png_err", ""))
                     texts = FRAMEWORK_GV.svg_texts(svg)
