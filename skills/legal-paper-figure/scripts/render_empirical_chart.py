@@ -1115,14 +1115,23 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                 for _xi, _xv in enumerate(xx):
                     _byx.setdefault(_xv, []).append(_ser[_xi])
             for _xv, _ys in _byx.items():
-                _above = []
-                for _yv in sorted(_ys, reverse=True):
-                    _collide = any(abs(_yv - _a) < _span * 0.07 for _a in _above)
-                    if _collide:
-                        _off, _va = (0, -10), "top"
+                # v13 规格1：按 x 对各系列取值降序，最高始终上标；最低/中间系列在与上方邻居
+                # 过近时下移，利用基线下方留白防贴脸（阈值 0.12/0.10 替代旧的单一 0.07）
+                _vs = sorted(_ys, reverse=True)
+                _n = len(_vs)
+                for _i, _yv in enumerate(_vs):
+                    if _i == 0 or _n == 1:
+                        _off, _va = (0, 6), "bottom"
+                    elif _i == _n - 1:
+                        if (_vs[_i - 1] - _yv) < _span * 0.12 and _yv > _span * 0.12:
+                            _off, _va = (0, -8), "top"
+                        else:
+                            _off, _va = (0, 6), "bottom"
                     else:
-                        _off, _va = (0, 5), "bottom"
-                        _above.append(_yv)
+                        if (_vs[_i - 1] - _yv) < _span * 0.10:
+                            _off, _va = (0, -8), "top"
+                        else:
+                            _off, _va = (0, 6), "bottom"
                     ax.annotate(display(Decimal(str(_yv))) + _suffix, xy=(_xv, _yv),
                                 xytext=_off, textcoords="offset points", ha="center", va=_va,
                                 fontsize=8.5, color=INK,
