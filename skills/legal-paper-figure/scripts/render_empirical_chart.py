@@ -22,6 +22,8 @@ from validate_and_mask import UserError, local_path, read_data, run_logged
 TEMPLATES = ("trend_line", "stacked_bar", "grouped_bar", "box_plot", "sankey_flow", "heatmap", "pie", "table")
 GRAYS = ("#2B2B2B", "#666666", "#D2D2D2", "#E6E6E6", "#F5F5F5")
 GRAYS_DEFAULT = GRAYS
+# v12 规格1：折线专用深灰阶色板，与柱面填充解耦，杜绝浅灰折线印刷发虚
+LINE_GRAYS = ("#1F1F1F", "#4D4D4D", "#767676", "#333333", "#636363")
 # 命名色阶预设：C 刊黑白灰（默认）与低饱和冷墨蓝（彩色投稿可用，灰度仍可辨）
 PALETTE_PRESETS = {
     "cprint": GRAYS,
@@ -841,8 +843,10 @@ def draw_small_multiples(plt, args, summary, x_labels, groups, data, title, unit
         ax = axes[index // columns][index % columns]
         series = [float(data.get((name, group), 0)) for name in x_labels]
         if args.chart_type == "trend_line":
-            ax.plot(xx, series, marker="o", markersize=3.4, linewidth=1.5,
-                    color=GRAYS[index % len(GRAYS)])
+            _lc = (LINE_GRAYS if args.theme == "grayscale_print" else GRAYS)[index % len(GRAYS)]
+            ax.plot(xx, series, marker=MARKERS[index % len(MARKERS)], markersize=5.0,
+                    linewidth=1.5, markeredgewidth=1.15, color=_lc,
+                    markerfacecolor=_lc if index % 2 == 0 else "white", markeredgecolor=_lc)
         else:
             ax.bar(xx, series, 0.68, color=GRAYS[index % len(GRAYS)],
                    hatch=HATCHES[index % len(HATCHES)], edgecolor=INK, linewidth=0.5)
@@ -1029,11 +1033,18 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
             if args.horizontal and chart in {"grouped_bar", "stacked_bar"}:
                 return draw_horizontal(plt, args, fig, ax, summary, x_labels, groups, data, colors, unit)
             floor = [0.0] * len(xx)
+            _trend_series = []  # v12 规格1.3：记录各系列数值供 --show-values 标注
             for i, group in enumerate(groups):
                 series = [data[(name, group)] for name in x_labels]
                 if chart == "trend_line":
-                    ax.plot(xx, series, color=colors[i % len(colors)], marker=MARKERS[i % len(MARKERS)],
-                            linestyle=STYLES[i % len(STYLES)], linewidth=1.55, label=group, markersize=4)
+                    # v12 规格1.1：灰度模式改用折线深灰阶；1.2：实心/空心标记双编码
+                    _lc = (LINE_GRAYS if args.theme == "grayscale_print" else colors)[i % len(colors)]
+                    _mfc = _lc if (i % 2 == 0) else "white"
+                    ax.plot(xx, series, color=_lc, marker=MARKERS[i % len(MARKERS)],
+                            linestyle=STYLES[i % len(STYLES)], linewidth=1.5, label=group,
+                            markersize=5.0, markeredgewidth=1.15,
+                            markerfacecolor=_mfc, markeredgecolor=_lc)
+                    _trend_series.append(series)
                 elif chart == "stacked_bar":
                     ax.bar(xx, series, 0.64, bottom=floor, color=colors[i % len(colors)],
                            hatch=HATCHES[i % len(HATCHES)],
@@ -1092,8 +1103,31 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                 _hr = 1.14 if args.show_values else 1.08
             else:  # trend_line
                 _dmax = max((v for v in data.values()), default=0)
-                _hr = 1.10
+                _hr = 1.18 if args.show_values else 1.10
             _snap_ylim_top(ax, _dmax, headroom=_hr)
+        if args.show_values and chart == "trend_line":
+            # v12 规格1.3：点上标注数值；同横坐标两值差<纵跨7%时较低点下移防叠字
+            _y0, _y1 = ax.get_ylim()
+            _span = _y1 - _y0
+            _suffix = "%" if args.percent else ""
+            _byx = {}
+            for _si, _ser in enumerate(_trend_series):
+                for _xi, _xv in enumerate(xx):
+                    _byx.setdefault(_xv, []).append(_ser[_xi])
+            for _xv, _ys in _byx.items():
+                _above = []
+                for _yv in sorted(_ys, reverse=True):
+                    _collide = any(abs(_yv - _a) < _span * 0.07 for _a in _above)
+                    if _collide:
+                        _off, _va = (0, -10), "top"
+                    else:
+                        _off, _va = (0, 5), "bottom"
+                        _above.append(_yv)
+                    ax.annotate(display(Decimal(str(_yv))) + _suffix, xy=(_xv, _yv),
+                                xytext=_off, textcoords="offset points", ha="center", va=_va,
+                                fontsize=8.5, color=INK,
+                                bbox={"boxstyle": "square,pad=0.06", "facecolor": "white",
+                                      "edgecolor": "none", "alpha": 0.75})
         # 消除 30° 斜排：非年份轴且标签偏长时，按每行 5 字折行，保持 rotation=0, ha=center
         _is_year = args.x_col in {"年份", "年度"} or (
             x_labels and all(re.fullmatch(r"\d{2,4}", str(x)) for x in x_labels))
