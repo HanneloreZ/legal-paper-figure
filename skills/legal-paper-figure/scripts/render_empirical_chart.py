@@ -726,7 +726,7 @@ def draw_flow(ax, starts, ends, data, colors, n, source_label, target_label, uni
             previous = center
     ax.text(0.20, 0.995, source_label, fontsize=10, ha="right", va="bottom")
     ax.text(0.80, 0.995, target_label, fontsize=10, ha="left", va="bottom")
-    ax.text(0.5, 0.995, f"计量单位　{unit}", fontsize=9, ha="center", va="bottom")
+    ax.text(0.5, 0.995, f"单位：{unit}", fontsize=9, ha="center", va="bottom")
     ax.set(xlim=(0, 1), ylim=(0, 1.08))
     ax.axis("off")
 
@@ -761,7 +761,7 @@ def draw_heatmap(ax, args, summary, x_labels, groups, unit):
     ax.set_yticks(range(len(groups)), groups)
     ax.tick_params(length=0)
     ax.spines[["left", "bottom"]].set_visible(False)
-    ax.set_title(f"单位 {unit}　颜色越深表示频数越高", loc="left", fontsize=9, pad=12)
+    ax.set_title(f"单位：{unit}（颜色越深表示频数越高）", loc="left", fontsize=9, pad=12)
     if args.legend_steps:
         from matplotlib.patches import Patch
 
