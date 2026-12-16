@@ -534,7 +534,10 @@ def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
                 overflow += 1
     else:
         overflow = 0
-    text_overlaps = sum(1 for i in range(len(te)) for j in range(i + 1, len(te)) if te[i].overlaps(te[j]))
+    def _real_ov(a, b):
+        ix = max(0, min(a.x1, b.x1) - max(a.x0, b.x0)); iy = max(0, min(a.y1, b.y1) - max(a.y0, b.y0))
+        return ix > 5 and iy > 5
+    text_overlaps = sum(1 for i in range(len(te)) for j in range(i + 1, len(te)) if _real_ov(te[i], te[j]))
     advice = []
     if box_overlaps:
         advice.append(f"检测到 {box_overlaps} 处节点框重叠：建议缩短标签、减少同区节点或拆分分区。")
@@ -550,7 +553,10 @@ def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
 def _quadrant_feedback(fig, ax, texts, edge_texts, renderer):
     """四象限：检测文字两两重叠（无节点框概念）。"""
     te = [t.get_window_extent(renderer) for t in texts]
-    text_overlaps = sum(1 for i in range(len(te)) for j in range(i + 1, len(te)) if te[i].overlaps(te[j]))
+    def _real_ov(a, b):
+        ix = max(0, min(a.x1, b.x1) - max(a.x0, b.x0)); iy = max(0, min(a.y1, b.y1) - max(a.y0, b.y0))
+        return ix > 5 and iy > 5
+    text_overlaps = sum(1 for i in range(len(te)) for j in range(i + 1, len(te)) if _real_ov(te[i], te[j]))
     advice = []
     if text_overlaps:
         advice.append(f"{text_overlaps} 处文字重叠：建议精简条目或拆分象限。")
