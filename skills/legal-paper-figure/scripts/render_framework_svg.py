@@ -394,7 +394,12 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
     edge_texts = []
     edges_drawn = 0
     sec_rank = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
-    used_gap = Counter()
+    # 预先把每条正向边按其跨越的"层间隙"分组，组内分配不同水平车道，避免共线交叉
+    gap_total, gap_seq = Counter(), Counter()
+    for s, d, _l, _k in edges:
+        rs, rd = sec_rank[s], sec_rank[d]
+        if rd > rs:
+            gap_total[(rs, rd)] += 1
     for s, d, lab, kind in edges:
         if s not in pos or d not in pos:
             continue
@@ -402,12 +407,12 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         dx, dy, dw, dh = pos[d]
         rs, rd = sec_rank[s], sec_rank[d]
         cn, ls, lw, arrow = FS.EDGE_KINDS.get(kind, FS.EDGE_KINDS[FS.DEFAULT_EDGE_KIND])
-        if rd > rs:                       # 正向：下→上
+        if rd > rs:                       # 正向：下→上，车道分散
             sp = (sx + sw / 2, sy + sh)
             tp = (dx + dw / 2, dy)
-            key = (s, "out")
-            off = 0.12 + 0.14 * (used_gap[key] % 3); used_gap[key] += 1
-            midy = (sp[1] + tp[1]) / 2
+            i = gap_seq[(rs, rd)]; gap_seq[(rs, rd)] += 1
+            span = max(dy - (sy + sh), 0.2)
+            midy = (sy + sh) + span * ((i + 1) / (gap_total[(rs, rd)] + 1))
             points = [sp, (sp[0], midy), (tp[0], midy), tp]
         elif rd < rs:                     # 回流/逆向：走右侧通道
             sp = (sx + sw, sy + sh / 2)
@@ -420,7 +425,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
             tp = (dx, dy + dh / 2)
             if tp[0] < sp[0]:
                 sp, tp = (sx, sy + sh / 2), (dx + dw, dy + dh / 2)
-            my = (sp[1] + tp[1]) / 2 - 0.18
+            my = min(sp[1], tp[1]) - 0.22
             points = [sp, (sp[0], my), (tp[0], my), tp]
         shape = Path(points, [Path.MOVETO] + [Path.LINETO] * (len(points) - 1))
         ax.add_patch(FancyArrowPatch(path=shape, arrowstyle=arrow, mutation_scale=9,
