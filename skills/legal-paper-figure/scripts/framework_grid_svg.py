@@ -131,6 +131,18 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
             final.append(ln[:cut])
             ln = ln[cut:]
         final.append(ln)
+    # 语义优先断行（Gemini v6 精确规格）：折成 2 行时，避免机械均分劈断专有名词
+    # （浦东新区人民代/表大会）。优先选最接近中点、断点前一字为机构后缀/连接词的切点。
+    if len(final) == 2:
+        sem = "省市区县院部委局厅处会法与及和"
+        target = len(text) / 2.0
+        cands = [i for i in range(2, len(text) - 1)
+                 if text[i - 1] in sem
+                 and meas.width_mm(text[:i], pt) <= max_w_mm
+                 and meas.width_mm(text[i:], pt) <= max_w_mm]
+        if cands:
+            i = min(cands, key=lambda k: abs(k - target))
+            final = [text[:i], text[i:]]
     # 孤字换行平衡：避免“…代表大\n会”这类单字成行
     if len(final) == 2 and len(final[-1]) == 1 and len(text) >= 4:
         mid = (len(text) + 1) // 2
