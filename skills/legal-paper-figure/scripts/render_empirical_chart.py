@@ -851,7 +851,9 @@ def draw_small_multiples(plt, args, summary, x_labels, groups, data, title, unit
             ax.bar(xx, series, 0.68, color=GRAYS[index % len(GRAYS)],
                    hatch=HATCHES[index % len(HATCHES)], edgecolor=INK, linewidth=0.5)
         ax.set_title(group, fontsize=9)
-        ax.set_ylim(0, ymax * 1.12)  # 共用纵轴范围，跨面板才可比
+        # 共用纵轴范围（同一 ymax/headroom → 各面板snap 结果一致，跨面板仍可比）；
+        # 复用主图 _snap_ylim_top 把纵轴上限对齐整数刻度，消除面板顶部悬空短棍（v15 规范统一）
+        _snap_ylim_top(ax, ymax, headroom=1.12)
         ax.tick_params(labelsize=8)
         if len(xx) > 4:
             ax.set_xticks(xx[:: max(1, len(xx) // 4)])
