@@ -341,10 +341,12 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
     # 3) 图例：收集本图实际用到的形状与线型
     types_used = [t for t in FS.NODE_TYPES if any(n[2] == t for n in nodes.values())]
     kinds_used = [k for k in FS.EDGE_KINDS if any(e[3] == k for e in edges)]
-    legend_w = 2.15 if (types_used and len(types_used) + len(kinds_used) >= 2) else 0.0
+    legend_w = 1.62 if (len(types_used) + len(kinds_used) >= 3) else 0.0
 
-    m = 0.6
-    W = lay["W"] + 2 * m + (legend_w + 0.4 if legend_w else 0)
+    m = 0.42
+    has_back = any(sec_order.get(nodes[a][0], 0) > sec_order.get(nodes[b][0], 0) for a, b, _l, _k in edges if a in nodes and b in nodes)
+    rail_extra = 0.95 if has_back else 0.0
+    W = lay["W"] + 2 * m + (legend_w + 0.3 if legend_w else 0) + rail_extra
     H = max(lay["H"] + 2 * m, 2.4)
     pos = {k: (v[0] + m, v[1] + m, v[2], v[3]) for k, v in lay["pos"].items()}
     routes = {(s, d): [(x + m, y + m) for x, y in pts] for (s, d), pts in lay["edges"].items()}
@@ -387,7 +389,7 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         _w, _h, lines, main, sub = sized[nid]
         # 单一文字 artist，与 box 一一对应（子条目已并入 lines 并折行）
         node_texts.append(ax.text(x + w / 2, y + h / 2, "\n".join(lines), ha="center",
-                                  va="center", fontsize=8.6 if ntype == "decision" else 9.3,
+                                  va="center", fontsize=9.4 if ntype == "decision" else 10.2,
                                   zorder=4, linespacing=1.14))
 
     # 6) 类型化连线：自研正交路由（只用 dot 的节点坐标，边按框锚点走折线，稳定可见）
@@ -434,13 +436,14 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
         if lab:
             (ax1, ay1), (bx1, by1) = points[1], points[2]
             if abs(ax1 - bx1) < 0.15:                      # 近似竖直段：标签放线侧
-                lx, ly = ax1 + 0.10, (ay1 + by1) / 2 if ay1 != by1 else (sy + dy) / 2
+                lx, ly = ax1 + 0.16, (ay1 + by1) / 2 if ay1 != by1 else (sy + dy) / 2
                 ha = "left"
             else:                                          # 水平段：标签放上方中点
-                lx, ly = (ax1 + bx1) / 2, (ay1 + by1) / 2 - 0.11
+                lx, ly = (ax1 + bx1) / 2, (ay1 + by1) / 2 - 0.17
                 ha = "center"
-            edge_texts.append(ax.text(lx, ly, lab, ha=ha, va="center", fontsize=7.8, zorder=6,
-                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0}))
+            lx = max(0.25, min(W - 0.25, lx)); ly = max(0.22, min(H - 0.22, ly))
+            edge_texts.append(ax.text(lx, ly, lab, ha=ha, va="center", fontsize=8.6, zorder=6,
+                                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.8}))
 
     # 7) 图例
     if legend_w:
@@ -454,6 +457,24 @@ def draw_graph(plt, mode, sections, nodes, edges, boundaries=()):
     return fig, ax, node_texts, edge_texts, meta
 
 
+def _fit_framework_to_width(fig, target_mm):
+    """把框架图缩放到目标印刷版宽：画布与所有文字按同一比例一起缩，
+    从而"文字永远贴合其框"，避免只缩画布导致字比框大的重叠。返回缩放比 ratio。"""
+    from matplotlib.text import Text
+    import matplotlib.transforms as mtransforms
+    w_in = fig.get_size_inches()[0]
+    if not target_mm or target_mm <= 0 or w_in <= 0:
+        return 1.0
+    ratio = (target_mm / 25.4) / w_in
+    if abs(ratio - 1.0) < 1e-3:
+        return 1.0
+    h_in = fig.get_size_inches()[1]
+    fig.set_size_inches(w_in * ratio, h_in * ratio, forward=True)
+    for t in fig.findobj(Text):
+        t.set_fontsize(max(0.5, t.get_fontsize() * ratio))
+    return ratio
+
+
 def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
     """渲染后几何自检：节点框重叠、文字出框、文字互叠。形状无关——用 draw_graph 回传的
     节点框（英寸）经 transData 转显示坐标，而非依赖 patch 类型。boxes 为 None 时退化为
@@ -465,13 +486,15 @@ def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
         return type("B", (), {"x0": x0, "x1": max(p0[0], p1[0]),
                               "y0": y0, "y1": max(p0[1], p1[1]),
                               "overlaps": lambda s, o: not (s.x1 < o.x0 or o.x1 < s.x0 or s.y1 < o.y0 or o.y1 < s.y0)})()
-    te = [t.get_window_extent(renderer) for t in texts]
+    # 全部文字 = 节点文字 + 边标签（边标签压到框/其它文字也是重叠）
+    all_texts = list(texts) + list(edge_texts)
+    te = [t.get_window_extent(renderer) for t in all_texts]
     box_overlaps = 0
     overflow = 0
     if boxes:
         be = [disp_box(*b) for b in boxes]
         box_overlaps = sum(1 for i in range(len(be)) for j in range(i + 1, len(be)) if be[i].overlaps(be[j]))
-        for t in te:
+        for t in te[:len(texts)]:                # 只有节点文字要求落在自己框内
             cx, cy = (t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2
             host = next((b for b in be if b.x0 <= cx <= b.x1 and b.y0 <= cy <= b.y1), None)
             tol = 8.0  # px 容差（贴边级不算溢出）
@@ -487,7 +510,7 @@ def _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=None):
     if overflow:
         advice.append(f"{overflow} 个节点文字可能略超出边框：建议精简措辞或换行。")
     if text_overlaps:
-        advice.append(f"{text_overlaps} 处文字相互重叠：通常是标签过长，建议拆分或精简。")
+        advice.append(f"{text_overlaps} 处文字（含边标签）相互重叠：通常图过密或标签过长，建议拆分/精简。")
     return {"box_overlaps": box_overlaps, "text_overflow": overflow,
             "text_overlaps": text_overlaps, "clean": not (box_overlaps or overflow or text_overlaps),
             "advice": advice}
@@ -786,48 +809,55 @@ def main():
         else:
             fig, ax, texts, edge_texts, graph_meta = draw_graph(plt, mode, sections, nodes, edges, boundaries)
         apply_font_scale(fig, args.font_scale)
-        fit_to_print_width(fig, args.print_width_mm)
+        fit_ratio = _fit_framework_to_width(fig, args.print_width_mm)   # 画布与字体同比缩，文字贴合框
         font_floor = 0
         try:
             details = fonts(fig, plt, args.allow_latin_fallback, args.cjk_style)
             fig.canvas.draw()
             renderer = fig.canvas.get_renderer()
 
-            # 自适应：四种布局均已按文字度量撑框，fit 到版宽是等比缩放。
-            # 不再因"框内不够"直接拒绝出图；仅当文字越出整幅画布时温和回收字号。
-            font_floor = enforce_min_font(fig, args.min_font_pt)
-            if font_floor:
-                fig.canvas.draw()
-                renderer = fig.canvas.get_renderer()
-
+            # 框架图不在缩放后硬抬字号（那会制造"字比框大"的重叠）；
+            # 仅按比例缩放到目标版宽，文字始终贴框，再如实做几何反馈。
             if mode in ("layered", "governance", "swimlane"):
                 layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
             else:
                 layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)
 
+            # 若仍有越出整幅画布者，按同比例再整体缩一次（画布+字一起缩，保持贴合）
             def beyond_canvas():
                 for t in list(texts) + list(edge_texts):
                     ext = t.get_window_extent(renderer)
                     if not all(fig.bbox.contains(*pt) for pt in ext.get_points()):
                         return True
                 return False
-
-            shrink, fitted = 1.0, args.font_scale
-            while beyond_canvas() and shrink > 0.74:
-                shrink = round(shrink * 0.95, 3)
-                apply_font_scale(fig, shrink)
+            fitted = round(args.font_scale * fit_ratio, 2)
+            extra = 1.0
+            while beyond_canvas() and extra > 0.8:
+                extra = round(extra * 0.96, 3)
+                from matplotlib.text import Text
+                for t in fig.findobj(Text):
+                    t.set_fontsize(max(0.5, t.get_fontsize() * 0.96))
+                fw, fh = fig.get_size_inches()
+                fig.set_size_inches(fw, fh * 1.0, forward=True)  # 宽度锁定，仅再缩字体
                 fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
-            fitted = round(args.font_scale * shrink, 2)
-            if shrink < 1.0:
-                # 回收后重算反馈，确保如实
+            if extra < 1.0:
                 if mode in ("layered", "governance", "swimlane"):
                     layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
                 else:
                     layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)
             if layout_feedback.get("advice"):
                 layout_feedback["advice"].append(
-                    "如反馈非空，可缩短标签、减少同区节点或拆分分区后复渲染。")
+                    "如反馈非空：缩短标签、减少同区节点、或拆分分区后复渲染。")
+            # 有效字号受"版宽/文本量"物理约束：过低不靠硬抬字号（会造成重叠），而是如实提示
+            ps_note = print_size_report(fig, args.print_width_mm)
+            eff = ps_note.get("min_font_pt_at_target")
+            if eff is not None and args.min_font_pt > 0 and eff < args.min_font_pt:
+                note = (f"{args.print_width_mm:g}mm 版芯下有效字号约 {eff}pt，低于 {args.min_font_pt:g}pt："
+                        "框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、"
+                        "减少节点、拆图，或以 --print-width-mm 170/180 通栏。")
+                layout_feedback["font_note"] = note
+                layout_feedback["advice"].append(note)
             prefix = f"图{args.figure_number}" if args.figure_number else "图〔待编号〕"
             if mode == "layered":
                 description = description or "本图按所列层次展示审查节点及其适用顺序。"

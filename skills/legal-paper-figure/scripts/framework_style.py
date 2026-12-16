@@ -55,7 +55,7 @@ def measure_lines_pt(lines, font_pt, font_path=None):
     return [FL.text_w_pt(ln, font_pt) for ln in lines]
 
 
-def smart_wrap(text, max_w_pt, font_pt=9.5, prefer_punct=True):
+def smart_wrap(text, max_w_pt, font_pt=10.5, prefer_punct=True):
     """尽量单行；超过 max_w_pt 才折行，优先在顿号/逗号/连接处断。"""
     w = FL.text_w_pt(text, font_pt)
     if w <= max_w_pt or not text:
@@ -89,7 +89,7 @@ def smart_wrap(text, max_w_pt, font_pt=9.5, prefer_punct=True):
     return out or [text]
 
 
-def node_size(label, items=None, font_pt=9.5, max_w_pt=150.0, pad_x=14.0, pad_y=10.0,
+def node_size(label, items=None, font_pt=10.5, max_w_pt=118.0, pad_x=10.0, pad_y=8.0,
               line_pt=13.0, ntype="process"):
     """返回 (w_in, h_in, lines)。items 为按需展开的子条目；空则仅主标签。
     ntype 影响内边距：菱形/双线/六边形可用面积小，额外留白。"""
