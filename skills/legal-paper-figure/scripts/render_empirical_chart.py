@@ -1128,7 +1128,14 @@ def draw_chart(plt, args, summary, x_labels, groups, data, title, unit):
                         else:
                             _off, _va = (0, 6), "bottom"
                     else:
-                        if (_vs[_i - 1] - _yv) < _span * 0.10:
+                        # v14 规格1：中间系列下移前增加下方空间校验——仅当与上方邻居过近、
+                        # 且与下方邻居的间隙足够大（>上方差×1.15）且下方留白充足（≥0.09×纵跨）
+                        # 时才把标签压到下方，否则一律留在点上方，避免压住下方点标记（如 2026 年 20 压 15）。
+                        _above_gap = _vs[_i - 1] - _yv
+                        _below_gap = _yv - _vs[_i + 1]
+                        if (_above_gap < _span * 0.10
+                                and _below_gap > _above_gap * 1.15
+                                and _below_gap >= _span * 0.09):
                             _off, _va = (0, -8), "top"
                         else:
                             _off, _va = (0, 6), "bottom"
