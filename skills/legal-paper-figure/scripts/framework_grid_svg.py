@@ -682,7 +682,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
         arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
                               linewidth=est["lw"], color=est["color"],
-                              linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
+                              linestyle=est["ls"],
+                              zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
                               shrinkA=0, shrinkB=0)
         arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 0.9, foreground="white"),
                               PE.Normal()])
@@ -1065,7 +1066,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                             % (_nid, _x, _y, _w, _h, _x + _w / 2, _y + _h))
         _s.stderr.write("== edge pts ==\n")
         for _k, _p in edge_polys.items():
-            _s.stderr.write("  %s\n" % (" -> ".join("(%.1f,%.1f)" % (a, b) for a, b in _p)))
+            _s.stderr.write("  [%s] %s\n" % (edge_kinds.get(_k, "?"),
+                        " -> ".join("(%.1f,%.1f)" % (a, b) for a, b in _p)))
     return fig, ax, node_texts, edge_texts, meta
 
 
@@ -1330,7 +1332,8 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         shape = _rounded_path(pts, 2.0)
         arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
                               linewidth=est["lw"], color=est["color"],
-                              linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
+                              linestyle=est["ls"],
+                              zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
                               shrinkA=0, shrinkB=0)
         arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
                               PE.Normal()])
