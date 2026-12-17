@@ -1,1 +1,151 @@
-{"layout": "governance", "title": "浦东新区特殊立法权运行框架", "groups": [{"id": "auth", "label": "授权来源"}, {"id": "pd", "label": "浦东立法主体"}, {"id": "forms", "label": "立法形式"}, {"id": "ctrl", "label": "监督备案", "boundary": true}], "nodes": [{"id": "npc", "label": "全国人大授权决定", "section": "auth", "type": "norm", "items": ["创设管理措施", "变通法律法规"]}, {"id": "sc", "label": "上海市人大及其常委会", "section": "auth", "type": "actor"}, {"id": "pdpc", "label": "浦东新区人大", "section": "pd", "type": "actor"}, {"id": "pdpcc", "label": "浦东新区人大常委会", "section": "pd", "type": "actor", "expand": true, "items": ["制定变通规定", "审议特区法规"]}, {"id": "pdgov", "label": "浦东新区政府", "section": "pd", "type": "actor"}, {"id": "dec", "label": "是否属变通事项", "section": "forms", "type": "decision"}, {"id": "tgsx", "label": "经济特区法规", "section": "forms", "type": "output"}, {"id": "glcs", "label": "管理措施", "section": "forms", "type": "output"}, {"id": "ba", "label": "报市人大常委会备案", "section": "ctrl", "type": "process"}], "edges": [{"from": "npc", "to": "pdpc", "kind": "authorize", "label": "授权"}, {"from": "sc", "to": "pdpcc", "kind": "guide", "label": "指导"}, {"from": "npc", "to": "pdgov", "kind": "authorize", "label": "创设"}, {"from": "pdpc", "to": "dec", "kind": "flow"}, {"from": "pdpcc", "to": "dec", "kind": "flow"}, {"from": "dec", "to": "tgsx", "kind": "flow", "label": "是"}, {"from": "dec", "to": "glcs", "kind": "flow", "label": "否"}, {"from": "tgsx", "to": "ba", "kind": "file", "label": "备案"}, {"from": "glcs", "to": "ba", "kind": "file", "label": "报备"}, {"from": "ba", "to": "pdpcc", "kind": "feedback", "label": "退回补正"}], "source": "作者依据《授权决定》绘制", "description": "来源、主体、形式与监督关系。"}
+{
+  "layout": "governance",
+  "title": "浦东新区特殊立法权运行框架",
+  "groups": [
+    {
+      "id": "auth",
+      "label": "授权来源"
+    },
+    {
+      "id": "pd",
+      "label": "浦东立法主体"
+    },
+    {
+      "id": "forms",
+      "label": "立法形式"
+    },
+    {
+      "id": "ctrl",
+      "label": "监督备案",
+      "boundary": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "npc",
+      "label": "全国人大授权决定",
+      "section": "auth",
+      "type": "norm",
+      "items": [
+        "创设管理措施",
+        "变通法律法规"
+      ],
+      "expand": true
+    },
+    {
+      "id": "sc",
+      "label": "上海市人大及其常委会",
+      "section": "auth",
+      "type": "actor"
+    },
+    {
+      "id": "pdpc",
+      "label": "浦东新区人大",
+      "section": "pd",
+      "type": "actor"
+    },
+    {
+      "id": "pdpcc",
+      "label": "浦东新区人大常委会",
+      "section": "pd",
+      "type": "actor",
+      "expand": true,
+      "items": [
+        "制定变通规定",
+        "审议特区法规"
+      ]
+    },
+    {
+      "id": "pdgov",
+      "label": "浦东新区政府",
+      "section": "pd",
+      "type": "actor"
+    },
+    {
+      "id": "dec",
+      "label": "是否属变通事项",
+      "section": "forms",
+      "type": "decision"
+    },
+    {
+      "id": "tgsx",
+      "label": "经济特区法规",
+      "section": "forms",
+      "type": "output"
+    },
+    {
+      "id": "glcs",
+      "label": "管理措施",
+      "section": "forms",
+      "type": "output"
+    },
+    {
+      "id": "ba",
+      "label": "报市人大常委会备案",
+      "section": "ctrl",
+      "type": "process"
+    }
+  ],
+  "edges": [
+    {
+      "from": "npc",
+      "to": "pdpc",
+      "kind": "authorize",
+      "label": "授权"
+    },
+    {
+      "from": "sc",
+      "to": "pdpcc",
+      "kind": "guide",
+      "label": "指导"
+    },
+    {
+      "from": "npc",
+      "to": "pdgov",
+      "kind": "authorize",
+      "label": "创设"
+    },
+    {
+      "from": "pdpc",
+      "to": "dec",
+      "kind": "flow"
+    },
+    {
+      "from": "pdpcc",
+      "to": "dec",
+      "kind": "flow"
+    },
+    {
+      "from": "dec",
+      "to": "tgsx",
+      "kind": "flow",
+      "label": "是"
+    },
+    {
+      "from": "dec",
+      "to": "glcs",
+      "kind": "flow",
+      "label": "否"
+    },
+    {
+      "from": "tgsx",
+      "to": "ba",
+      "kind": "file",
+      "label": "备案"
+    },
+    {
+      "from": "glcs",
+      "to": "ba",
+      "kind": "file",
+      "label": "报备"
+    },
+    {
+      "from": "ba",
+      "to": "pdpcc",
+      "kind": "feedback",
+      "label": "退回补正"
+    }
+  ],
+  "source": "作者依据《授权决定》绘制",
+  "description": "来源、主体、形式与监督关系。"
+}

@@ -739,14 +739,16 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         gap_groups[node_sec[e[0]]].append(e)
     from collections import Counter
     for g, lst in gap_groups.items():
-        tcount = Counter(e[1] for e in lst)
-        for (s, d, lab, kind) in lst:
-            if tcount[d] == len(lst) and len(lst) >= 2:
-                bus_y_of[(s, d)] = (band_bottom[g] + band_top[g + 1]) / 2.0
-        rest = [e for e in lst if (e[0], e[1]) not in bus_y_of]
-        rest.sort(key=lambda e: 0 if cx_of[e[0]] > cx_of[e[1]] else 1)
-        for i, e in enumerate(rest):
-            bus_y_of[(e[0], e[1])] = _bus_in_gap(g, i, max(len(rest), 1))
+        # 分组：同源+同目标行的多条边共用一条总线（决策分支齐平）；再按方向排序各组
+        groups = defaultdict(list)
+        for e in lst:
+            groups[(e[0], sub_rank.get(e[1], 0))].append(e)
+        glist = list(groups.items())
+        glist.sort(key=lambda kv: 0 if cx_of[kv[0][0]] > cx_of[kv[1][0][1]] else 1)
+        for gi, (_key, es) in enumerate(glist):
+            bus = _bus_in_gap(g, gi, max(len(glist), 1))
+            for e in es:
+                bus_y_of[(e[0], e[1])] = bus
 
     def _draw_forward(s, d, lab, kind):
         nonlocal rail_idx
@@ -1228,7 +1230,8 @@ def _count_crossings(polys):
     return crossed
 
 
-def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style="auto"):
+def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style="auto",
+                       cell_align="center"):
     """四象限矩阵网格引擎：2×2 单元按毫米网格等宽等高排布，十字坐标轴 + 轴端极性与
     轴标题，零缩字零穿框。cells 为 parse_quadrant 的 [(id,label,items),...]。
     返回与 draw_graph 兼容的 5 元组 (fig, ax, node_texts, edge_texts, meta)。"""
@@ -1300,7 +1303,7 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
                       for it in items]
         hh = max(1, len(head)) * head_pt_h
         ih = sum(max(1, len(l)) for l in item_lines) * item_pt_h + len(items) * 1.4
-        blocks[cid] = (head, item_lines, hh)
+        blocks[cid] = (head, item_lines, hh, ih)
         need_h = max(need_h, hh + ih + 6.0)
     row_h = max(24.0, need_h)                            # 等高两行
     matrix_bottom = matrix_top + 2 * row_h + ROW_GAP
@@ -1325,13 +1328,22 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
         ax.add_patch(Rectangle((bx, by), cell_w, row_h,
                                facecolor=shades[index % 4], edgecolor="#D5D3CC",
                                linewidth=0.7, zorder=1))
-        head, item_lines, hh = blocks[cid]
-        ax.text(bx + cell_w / 2, by + 2.6, "\n".join(head), ha="center", va="top",
+        head, item_lines, hh, ih = blocks[cid]
+        # 内容整体在单元内垂直居中；水平按 cell_align（默认居中）
+        block_h = hh + ih
+        start_y = by + (row_h - block_h) / 2.0
+        tx = bx + cell_w / 2.0
+        ha = "center" if cell_align == "center" else ("left" if cell_align == "left" else "right")
+        if cell_align == "left":
+            tx = bx + Q_PAD
+        elif cell_align == "right":
+            tx = bx + cell_w - Q_PAD
+        ax.text(tx, start_y, "\n".join(head), ha=ha, va="top",
                 fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
                 linespacing=1.15)
-        yy = by + 2.6 + hh + 1.0
+        yy = start_y + hh + 1.0
         for lines in item_lines:
-            ax.text(bx + Q_PAD, yy, "\n".join(lines), ha="left", va="top",
+            ax.text(tx, yy, "\n".join(lines), ha=ha, va="top",
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
             yy += max(1, len(lines)) * item_pt_h + 1.4
 
