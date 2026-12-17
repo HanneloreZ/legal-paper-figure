@@ -512,12 +512,12 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         # 标题栏
         ax.add_patch(Rectangle((x0, y0), TITLE_COL_W, bh,
                                facecolor=title_fc, edgecolor="none", zorder=0))
-        # 外框
+        # 外框（zorder 高于连线 2.51、低于节点 3：让连线在边框之下穿过，边框始终连续，消除白晕啃出的边框豁口）
         ax.add_patch(Rectangle((x0, y0), bw, bh, facecolor="none", edgecolor=ec,
-                               linewidth=lw, linestyle=ls, zorder=1))
+                               linewidth=lw, linestyle=ls, zorder=2.7))
         # 标题栏右分隔线
         ax.plot([CONTENT_X0, CONTENT_X0], [y0, y0 + bh], color="#D4D2CA",
-                linewidth=0.5, zorder=1)
+                linewidth=0.5, zorder=2.7)
         title_lines = wrap_text_mm(sections[sid] or "", TITLE_COL_W - 4.0, TITLE_PT, meas) \
             if sections.get(sid) else [""]
         if title_lines and title_lines != [""]:
