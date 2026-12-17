@@ -239,7 +239,7 @@ KIND_CN = {"authorize": "授权/创设", "flow": "流程/移送", "guide": "指�
 def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                         print_width_mm=150.0, cjk_style="auto"):
     """确定性网格框架图。返回 (fig, ax, node_texts, edge_texts, meta)，兼容 draw_graph。"""
-    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch, Polygon as MPPolygon
     from matplotlib.path import Path
     from matplotlib import patheffects as PE
 
@@ -1016,11 +1016,17 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
-            _leg = FancyArrowPatch(posA=(x, ly), posB=(x + _marker, ly),
-                                   arrowstyle=est["arrow"], mutation_scale=8,
-                                   linewidth=est["lw"], color=est["color"], linestyle=est["ls"],
-                                   shrinkA=0, shrinkB=0, zorder=6)
-            ax.add_patch(_leg)
+            _tip = x + _marker
+            _hl, _hw = 2.4, 1.0  # 箭头长/半宽(mm)
+            _ln = ax.plot([x, _tip - _hl * 0.85], [ly, ly], color=est["color"], linewidth=est["lw"],
+                          linestyle=est["ls"], zorder=6)[0]
+            _ln.set_solid_capstyle("butt")
+            if hasattr(_ln, "set_dash_capstyle"):
+                _ln.set_dash_capstyle("butt")
+            _tri = MPPolygon([(_tip, ly), (_tip - _hl, ly + _hw), (_tip - _hl, ly - _hw)],
+                             closed=True, facecolor=est["color"], edgecolor="none",
+                             linewidth=0, zorder=6)
+            ax.add_patch(_tri)
             t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
             x += _marker + _text_gap + tw[k] + gap
