@@ -166,15 +166,35 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
             line = seg
     if line:
         lines.append(line)
-    # 仍超宽的行按字符精确硬断（保留所有字符）
+    # 仍超宽的行按“语义友好”硬断：不劈断法律复合词，优先在行政区/机构后缀后断行，再取最宽不溢出
+    COMPOUNDS = ("人大常委会", "人民代表大会", "常务委员会", "常委会", "全国人大", "浦东新区",
+                 "人民政府", "市政府", "省政府", "法院", "检察院", "公安局", "代表")
+    SUFFIX = "区省市场部会院局厅州县"
+
+    def _bad_cut(seg, c):
+        # 落在复合词内部视为坏切点
+        for w in COMPOUNDS:
+            p = seg.find(w)
+            if p >= 0 and p < c < p + len(w):
+                return True
+        return False
+
     final = []
     for ln in lines:
         while meas.width_mm(ln, pt) > max_w_mm and len(ln) > 1:
-            cut = len(ln) - 1
-            while cut > 1 and meas.width_mm(ln[:cut], pt) > max_w_mm:
-                cut -= 1
-            final.append(ln[:cut])
-            ln = ln[cut:]
+            maxfit = len(ln) - 1
+            while maxfit > 1 and meas.width_mm(ln[:maxfit], pt) > max_w_mm:
+                maxfit -= 1
+            # 候选：≤maxfit 中不劈断复合词、且尽量靠近半宽/后缀边界
+            lo = max(1, len(ln) // 2 - 3)
+            cands = [c for c in range(lo, maxfit + 1) if not _bad_cut(ln, c)]
+            if not cands:
+                cands = [c for c in range(1, maxfit + 1) if not _bad_cut(ln, c)]
+            if not cands:
+                cands = [maxfit]
+            half = len(ln) / 2.0
+            cut = min(cands, key=lambda c: (0 if ln[c - 1] in SUFFIX else 1, abs(c - half)))
+            final.append(ln[:cut]); ln = ln[cut:]
         final.append(ln)
     if len(final) >= 2 and len(final[-1]) == 1 and len(final[-2]) >= 3:
         moved = final[-2][-1] + final[-1]
