@@ -512,12 +512,12 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         # 标题栏
         ax.add_patch(Rectangle((x0, y0), TITLE_COL_W, bh,
                                facecolor=title_fc, edgecolor="none", zorder=0))
-        # 外框（zorder 高于连线 2.51、低于节点 3：让连线在边框之下穿过，边框始终连续，消除白晕啃出的边框豁口）
+        # 外框（边框在下、连线在上：前景流向线压住背景容器边线，符合印刷层级直觉）
         ax.add_patch(Rectangle((x0, y0), bw, bh, facecolor="none", edgecolor=ec,
-                               linewidth=lw, linestyle=ls, zorder=2.7))
+                               linewidth=lw, linestyle=ls, zorder=1))
         # 标题栏右分隔线
         ax.plot([CONTENT_X0, CONTENT_X0], [y0, y0 + bh], color="#D4D2CA",
-                linewidth=0.5, zorder=2.7)
+                linewidth=0.5, zorder=1)
         title_lines = wrap_text_mm(sections[sid] or "", TITLE_COL_W - 4.0, TITLE_PT, meas) \
             if sections.get(sid) else [""]
         if title_lines and title_lines != [""]:
@@ -674,7 +674,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                               linewidth=est["lw"], color=est["color"],
                               linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
                               shrinkA=0, shrinkB=0)
-        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
+        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 0.9, foreground="white"),
                               PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
