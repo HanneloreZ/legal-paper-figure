@@ -939,9 +939,9 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         if s in col_idx and d in col_idx and lab:
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
-            if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
-                need = meas.width_mm(lab, SW_EDGE_PT) + 6.0
-                gap_need[cs] = max(gap_need[cs], min(need, 24.0))
+            if cd == cs + 1 and 0 <= cs < len(gap_need):   # 任何相邻列带标签边都撑开该列间隙
+                need = meas.width_mm(lab, SW_EDGE_PT) + 8.0
+                gap_need[cs] = max(gap_need[cs], min(need, 26.0))
     col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
@@ -1237,11 +1237,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         _ha = "center" if ha == "center-above" else ha
         lt = ax.text(lx, ly, lab, ha=_ha, va=_va, fontsize=SW_EDGE_PT,
                      color="#333333", zorder=6)
-        # 悬浮在箭杆上方、不压线的标签：免描边（避免撑宽咬框与奇偶反色光晕）
-        if ha != "center-above":
-            ly_mid = box[1] + box[3] / 2.0
-            lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
-                                               foreground=_bg_color_at(ly_mid))])
+        # swimlane 标签一律免描边（线细、且悬浮/侧置都不压字，描边反造成撑宽咬框与行带反色光晕）
         edge_texts.append(lt)
 
     meta = {
