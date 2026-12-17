@@ -940,8 +940,8 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
             if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
-                need = meas.width_mm(lab, SW_EDGE_PT) + 4.5
-                gap_need[cs] = max(gap_need[cs], min(need, 18.0))
+                need = meas.width_mm(lab, SW_EDGE_PT) + 6.0
+                gap_need[cs] = max(gap_need[cs], min(need, 24.0))
     col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
@@ -1044,9 +1044,13 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 fontweight="bold", zorder=4, linespacing=1.15)
 
     # 角色行带（交替底色）+ 左列角色栏 + 外框
+    # 单一事实来源：登记每条行带的 (y0, y1, 实际底色)，供边标签描边按中心查表，杜绝奇偶反色光晕。
+    row_bands = []
     for r in range(nR):
+        band_fc = "#F8F7F4" if r % 2 == 0 else "#FFFFFF"
+        row_bands.append((rows_y0[r], rows_y0[r] + row_h[r], band_fc))
         ax.add_patch(Rectangle((X0, rows_y0[r]), X1 - X0, row_h[r],
-                               facecolor="#F8F7F4" if r % 2 == 0 else "#FFFFFF",
+                               facecolor=band_fc,
                                edgecolor="none", zorder=0))
         ax.add_patch(Rectangle((X0, rows_y0[r]), CONTENT_X0 - X0, row_h[r],
                                facecolor="#EFEEE9", edgecolor="none", zorder=0.5))
@@ -1083,11 +1087,11 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
 
     # —— 正交走廊连线 ——
     def _bg_color_at(y):
-        if header_y0 <= y <= header_y0 + SW_HEADER_H:
+        if min(header_y0, header_y0 + SW_HEADER_H) <= y <= max(header_y0, header_y0 + SW_HEADER_H):
             return "#EFEEE9"
-        for r in range(nR):
-            if rows_y0[r] <= y <= rows_y0[r] + row_h[r]:
-                return "#F8F7F4" if r % 2 == 0 else "#FFFFFF"
+        for by0, by1, bfc in row_bands:
+            if min(by0, by1) <= y <= max(by0, by1):
+                return bfc
         return "white"
 
     edge_polys = []
@@ -1233,8 +1237,11 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         _ha = "center" if ha == "center-above" else ha
         lt = ax.text(lx, ly, lab, ha=_ha, va=_va, fontsize=SW_EDGE_PT,
                      color="#333333", zorder=6)
-        lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
-                                           foreground=_bg_color_at(ly))])
+        # 悬浮在箭杆上方、不压线的标签：免描边（避免撑宽咬框与奇偶反色光晕）
+        if ha != "center-above":
+            ly_mid = box[1] + box[3] / 2.0
+            lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
+                                               foreground=_bg_color_at(ly_mid))])
         edge_texts.append(lt)
 
     meta = {
