@@ -1179,6 +1179,12 @@ def main():
                     layout_feedback["advice"].append(
                         f"连线交叉 {graph_meta['edge_crossings']} 处：该结构过于网状，单栏一张难画清晰；"
                         "建议拆为多张子图、减少跨组连线，或改用对照表。")
+            if (graph_meta or {}).get("dash_solid_crossings") is not None:
+                layout_feedback["dash_solid_crossings"] = graph_meta["dash_solid_crossings"]
+                if graph_meta["dash_solid_crossings"] > 0:
+                    layout_feedback["advice"].append(
+                        f"虚线×实线交叉 {graph_meta['dash_solid_crossings']} 处（虚线多为指导/备案/回流，"
+                        "穿实线较显杂乱）：可将该关系改走外侧轨道、改用同向平行连线，或拆图降密度。")
             if eff is not None and args.min_font_pt > 0 and eff < args.min_font_pt:
                 note = (f"{args.print_width_mm:g}mm 版芯下有效字号约 {eff}pt，低于 {args.min_font_pt:g}pt："
                         "框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、"

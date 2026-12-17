@@ -561,6 +561,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     # —— E. 连线路由（修复 3+4：总线严格落间隙、垂直穿越走无碰撞中缝、标签分位错位 + 碰撞避让）——
     edge_texts = []
     edge_polys = {}
+    edge_kinds = {}   # pts_key -> kind，用于"虚线×实线交叉"专项指标
     edges_drawn = 0
     rail_idx = 0
     placed_labels = []
@@ -688,6 +689,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         ax.add_patch(arr)
         edges_drawn += 1
         edge_polys[tuple(tuple(p) for p in pts)] = pts
+        edge_kinds[tuple(tuple(p) for p in pts)] = kind
         # 收集竖直段（|x1-x2|<0.6 且 |y2-y1|>1.0），供两遍式标签避让
         for i in range(len(pts) - 1):
             (x1, y1), (x2, y2) = pts[i], pts[i + 1]
@@ -1049,6 +1051,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         "box_list": box_list,
         "edges_drawn": edges_drawn,
         "edge_crossings": _count_crossings(edge_polys.values()),
+        "dash_solid_crossings": _count_dash_solid(edge_polys, edge_kinds),
     }
     if os.environ.get("GRID_DEBUG"):
         import sys as _s
@@ -1478,6 +1481,31 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     return fig, ax, node_texts, edge_texts, meta
 
 
+def _count_dash_solid(polys_map, kinds_map):
+    """统计 虚线kind × 实线kind 边对的几何相交数：比总 edge_crossings 更贴近"虚线穿实线"这一视觉杂乱来源。"""
+    keys = [k for k in polys_map if len(polys_map[k]) >= 2]
+
+    def is_dash(k):
+        return EDGE_STYLE.get(k, EDGE_STYLE[DEFAULT_KIND]).get("ls", "solid") != "solid"
+
+    def ccw(A, B, C):
+        return (C[1] - A[1]) * (B[0] - A[0]) - (B[1] - A[1]) * (C[0] - A[0])
+
+    def hit(p1, p2, p3, p4):
+        return ccw(p1, p3, p4) * ccw(p2, p3, p4) < 0 and ccw(p1, p2, p3) * ccw(p1, p2, p4) < 0
+
+    n = 0
+    for a in range(len(keys)):
+        for b in range(a + 1, len(keys)):
+            if is_dash(kinds_map.get(keys[a])) == is_dash(kinds_map.get(keys[b])):
+                continue
+            pa, pb = polys_map[keys[a]], polys_map[keys[b]]
+            if any(hit(pa[i], pa[i + 1], pb[j], pb[j + 1])
+                   for i in range(len(pa) - 1) for j in range(len(pb) - 1)):
+                n += 1
+    return n
+
+
 def _count_crossings(polys):
     polys = [p for p in polys if p and len(p) >= 2]
 
@@ -1486,7 +1514,6 @@ def _count_crossings(polys):
 
     def hit(p1, p2, p3, p4):
         return ccw(p1, p3, p4) * ccw(p2, p3, p4) < 0 and ccw(p1, p2, p3) * ccw(p1, p2, p4) < 0
-
     n = len(polys)
     crossed = 0
     for a in range(n):
