@@ -402,11 +402,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     # —— 交叉消解（Sugiyama 重心法）：按邻居 x 重心重排行内节点，多轮迭代收敛 ——
     #    仅重排宽度一致的多节点行（node_w=slot_w），单节点行天然不动。
     from collections import defaultdict
-    _adj = defaultdict(set)
+    _adj = defaultdict(set)          # nid -> set((neighbor, weight))  weight: 下游子节点=2、上游父=1
+    _edge_kind_by = {}               # (s,d) -> kind
     for (_s, _d, _l, _k) in edges:
         if _k == "feedback" or _s not in loc or _d not in loc or _s == _d:
             continue
-        _adj[_s].add(_d); _adj[_d].add(_s)
+        _adj[_s].add((_d, 2.0)); _adj[_d].add((_s, 1.0))
+        _edge_kind_by[(_s, _d)] = _k
 
     def _gap_crossings():
         # 只统计同分区间隙内两两前向边的交叉，用于择优保留
@@ -433,8 +435,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                     continue
                 _bary = {}
                 for _nid in _row:
-                    _nb = [cx_of[_m] for _m in _adj[_nid] if _m in cx_of]
-                    _bary[_nid] = (sum(_nb) / len(_nb)) if _nb else cx_of[_nid]
+                    _wn = [(cx_of[_m], _w) for (_m, _w) in _adj[_nid] if _m in cx_of]
+                    if _wn:
+                        _num = sum(x * w for x, w in _wn)
+                        _den = sum(w for _, w in _wn)
+                        _bary[_nid] = _num / _den if _den else cx_of[_nid]
+                    else:
+                        _bary[_nid] = cx_of[_nid]
                 rows_of[_sid][_ri] = sorted(_row, key=lambda n: (_bary[n], _row.index(n)))
         loc = _assign_x()
         cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
@@ -723,6 +730,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     out_fwd, in_fwd = defaultdict(list), defaultdict(list)
     for (s, d, lab, kind) in fwd_edges:
         out_fwd[s].append(d); in_fwd[d].append(s)
+    # 可归并判定：仅当某目标的全部前向入边来自同一(分区,子行)的并列兄弟(如 备案/报备、人大+常委会→决策)
+    # 才把入点collapse到顶边中心形成托举汇流；否则保持端口分离（避免非同组边共用箭头/重影）。
+    _collapsible = {}
+    for d, ss_ in in_fwd.items():
+        _ss = list(dict.fromkeys(ss_))
+        _grps = set((node_sec.get(s, 0), sub_rank.get(s, 0)) for s in _ss)
+        _collapsible[d] = (len(_ss) > 1 and len(_grps) == 1)
     exit_x, enter_x = {}, {}
     for s, ds in out_fwd.items():
         dsu = sorted(set(ds), key=lambda dd: cx_of[dd]); sw = pos[s][2]; cs = cx_of[s]; m = len(dsu)
@@ -827,8 +841,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
         if len(out_fwd.get(s, [])) > 1:
             ex = cx_of[s]
-        # 汇流：同目标多条入边 → 并列等高、并到目标顶中心（备案/报备 并列）
-        if len(in_fwd.get(d, [])) > 1:
+        # 汇流：同目标多入边且属并列兄弟(同组) → 并列等高、并到目标顶中心（备案/报备 托举）；
+        #      非同组多入边 → 保持端口分离（enter_x 已散布，不强制中心，避免共用箭头/重影）
+        if len(in_fwd.get(d, [])) > 1 and _collapsible.get(d):
             tx = cx_of[d]
         # A2：源框水平覆盖目标中心、单入边、垂直通路清 → 按 target.center_x 纯垂直正中入箭（修 指导 偏心）
         if (len(in_fwd.get(d, [])) <= 1 and sx + 3.0 <= cx_of[d] <= sx + sw - 3.0
