@@ -813,13 +813,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         else:
             lane_y = band_top[sd] - 2.0
         outs = [exit_x[(d, o)] for o in out_fwd.get(d, []) if (d, o) in exit_x]
-        enter_x = dx + dw - 5.5
-        tries = [dx + dw - 5.5, dx + 5.5, dx + dw * 0.34, dx + dw * 0.68]
-        for cand in tries:
-            if all(abs(cand - ox) >= 6.0 for ox in outs):
-                enter_x = cand
-                break
-        enter_x = min(max(enter_x, dx + 5.0), dx + dw - 5.0)
+        right_anchor = (max(outs) + 6.0) if outs else (dx + dw * 0.72)
+        enter_x = min(max(right_anchor, dx + dw - 7.0), dx + dw - 4.5)
+        enter_x = min(max(enter_x, dx + 5.0), dx + dw - 4.0)
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
         sp = (sx + sw, sy + sh / 2)
