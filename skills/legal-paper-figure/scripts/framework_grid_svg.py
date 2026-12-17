@@ -139,17 +139,24 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
         return [""]
     if meas.width_mm(text, pt) <= max_w_mm:
         return [text]
-    breaks = set("、，；/与及和（）()：: ")
-    # 切分为保留分隔符的词段（分隔符留在前一段末尾，绝不丢弃）
+    # 语义原子切分：标点附于上一段末尾，连词（与/和/及/或/并/而/之）作为下一段开头
+    # → “核对事实与程序”断成“核对事实 / 与程序”，符合真人朗读分句，不出现“与”孤字或劈断词。
+    TRAIL = "、，；：。，,/（()）()·-"
+    LEAD = "与和及或并而之"
     segs, cur = [], ""
-    for ch in text:
+    i = 0
+    while i < len(text):
+        ch = text[i]
         cur += ch
-        if ch in breaks:
-            segs.append(cur)
-            cur = ""
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if ch in TRAIL:
+            segs.append(cur); cur = ""
+        elif nxt in LEAD:          # 下一个字是连词 → 在此断开，连词归入下一段
+            segs.append(cur); cur = ""
+        i += 1
     if cur:
         segs.append(cur)
-    # 按宽度贪心拼行
+    # 按宽度贪心拼行（整段不拆，保持语义单元完整）
     lines, line = [], ""
     for seg in segs:
         if meas.width_mm(line + seg, pt) <= max_w_mm or not line:
@@ -169,27 +176,6 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
             final.append(ln[:cut])
             ln = ln[cut:]
         final.append(ln)
-    # 语义优先断行（Gemini v6 精确规格）：折成 2 行时，避免机械均分劈断专有名词
-    # （浦东新区人民代/表大会）。优先选最接近中点、断点前一字为机构后缀/连接词的切点。
-    if len(final) == 2:
-        sem = "省市区县院部委局厅处会法与及和"
-        target = len(text) / 2.0
-        cands = [i for i in range(2, len(text) - 1)
-                 if text[i - 1] in sem
-                 and meas.width_mm(text[:i], pt) <= max_w_mm
-                 and meas.width_mm(text[i:], pt) <= max_w_mm]
-        if cands:
-            i = min(cands, key=lambda k: abs(k - target))
-            final = [text[:i], text[i:]]
-    # 孤字换行平衡：避免“…代表大\n会”这类单字成行
-    if len(final) == 2 and len(final[-1]) == 1 and len(text) >= 4:
-        mid = (len(text) + 1) // 2
-        for split in (mid - 1, mid, mid + 1):
-            if 1 <= split < len(text):
-                a, b = text[:split], text[split:]
-                if meas.width_mm(a, pt) <= max_w_mm and meas.width_mm(b, pt) <= max_w_mm:
-                    final = [a, b]
-                    break
     if len(final) >= 2 and len(final[-1]) == 1 and len(final[-2]) >= 3:
         moved = final[-2][-1] + final[-1]
         if meas.width_mm(final[-2][:-1], pt) <= max_w_mm and meas.width_mm(moved, pt) <= max_w_mm:
