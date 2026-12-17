@@ -1,0 +1,96 @@
+{
+  "chart_type": "framework_swimlane",
+  "title": "拟议平台争议治理方案的主体与处理阶段",
+  "source": "模拟论文草稿第五节所提的制度方案",
+  "figure_number": null,
+  "fonts": {
+    "latin": "Times New Roman",
+    "chinese": "Songti SC",
+    "latin_fallback": false,
+    "cjk_style_fell_back": false,
+    "cjk_fallback": false,
+    "chinese_style_name": "Regular"
+  },
+  "cjk_style": "auto",
+  "font_scale": 1.0,
+  "font_scale_applied": 1.0,
+  "font_floor_bumped": 0,
+  "print_size": {
+    "figure_width_mm": 150.0,
+    "target_width_mm": 150.0,
+    "min_font_pt": 7.8,
+    "min_font_pt_at_target": 7.8,
+    "meets_9pt_at_target": false,
+    "note": "当前 150mm 版宽下有效字号仅 7.8pt，低于 9pt 阅读下限。建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。"
+  },
+  "svg_text_mode": "none",
+  "nodes": 5,
+  "edges": 4,
+  "description": "运营环节在记录阶段保存材料，审查环节核对事实和程序。审查结果反馈运营环节说明理由。涉及救济申请的事项由救济环节受理。",
+  "boundaries": [],
+  "relations": [
+    {
+      "from": "record",
+      "to": "assess",
+      "label": "移交记录"
+    },
+    {
+      "from": "assess",
+      "to": "report",
+      "label": "形成结论"
+    },
+    {
+      "from": "report",
+      "to": "explain",
+      "label": "反馈"
+    },
+    {
+      "from": "assess",
+      "to": "appeal",
+      "label": "涉及救济申请"
+    }
+  ],
+  "text_status": "待人工复核",
+  "text_overrides_applied": [],
+  "layout_engine": "grid",
+  "edges_drawn": 4,
+  "layout_feedback": {
+    "box_overlaps": 0,
+    "text_overflow": 0,
+    "text_overlaps": 0,
+    "clean": true,
+    "advice": [
+      "150mm 版芯下有效字号约 7.8pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+    ],
+    "edge_crossings": 0,
+    "font_note": "150mm 版芯下有效字号约 7.8pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+  },
+  "phases": [
+    "记录留存",
+    "事实与程序审查",
+    "结果反馈",
+    "救济受理"
+  ],
+  "placements": {
+    "record": {
+      "role": "运营主体",
+      "phase": "记录留存"
+    },
+    "assess": {
+      "role": "审查主体",
+      "phase": "事实与程序审查"
+    },
+    "report": {
+      "role": "审查主体",
+      "phase": "结果反馈"
+    },
+    "explain": {
+      "role": "运营主体",
+      "phase": "结果反馈"
+    },
+    "appeal": {
+      "role": "救济主体",
+      "phase": "救济受理"
+    }
+  }
+}

@@ -758,11 +758,17 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         ss, sd = node_sec[s], node_sec[d]
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         ex, tx = exit_x[(s, d)], enter_x[(s, d)]
+        eid = "%s>%s" % (s, d)
+        # 单出+单入且两节点同列近似居中：强制中轴垂直直连（修 layered 竖直主箭偏左）
+        if (len(out_fwd.get(s, [])) == 1 and len(in_fwd.get(d, [])) == 1
+                and abs(cx_of[s] - cx_of[d]) < 2.5
+                and _clear_descend(cx_of[d], sy + sh, dy, d)):
+            add_edge([(cx_of[s], sy + sh), (cx_of[d], dy)], kind, lab, eid=eid)
+            return
         by = bus_y_of.get((s, d))
         if by is None:
             lo, hi = sy + sh + 2.0, dy - 2.0
             by = (lo + hi) / 2 if hi > lo else (sy + sh + dy) / 2
-        eid = "%s>%s" % (s, d)
         _rail = None
         if not _clear_descend(tx, by, dy, d):
             tx = _gutter_x(tx, by, dy, d)
@@ -917,8 +923,8 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
             if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
-                need = meas.width_mm(lab, SW_EDGE_PT) + 6.0
-                gap_need[cs] = max(gap_need[cs], min(need, 18.0))
+                need = meas.width_mm(lab, SW_EDGE_PT) + 9.0
+                gap_need[cs] = max(gap_need[cs], min(need, 20.0))
     col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]

@@ -1,0 +1,79 @@
+{
+  "chart_type": "framework_governance",
+  "title": "规范性文件备案审查流程",
+  "source": "作者依据备案审查办法绘制",
+  "figure_number": null,
+  "fonts": {
+    "latin": "Times New Roman",
+    "chinese": "Songti SC",
+    "latin_fallback": false,
+    "cjk_style_fell_back": false,
+    "cjk_fallback": false,
+    "chinese_style_name": "Regular"
+  },
+  "cjk_style": "auto",
+  "font_scale": 1.0,
+  "font_scale_applied": 1.0,
+  "font_floor_bumped": 0,
+  "print_size": {
+    "figure_width_mm": 150.0,
+    "target_width_mm": 150.0,
+    "min_font_pt": 7.8,
+    "min_font_pt_at_target": 7.8,
+    "meets_9pt_at_target": false,
+    "note": "当前 150mm 版宽下有效字号仅 7.8pt，低于 9pt 阅读下限。建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。"
+  },
+  "svg_text_mode": "none",
+  "nodes": 6,
+  "edges": 7,
+  "description": "展示报备、审查分流与处理结果的流程关系。",
+  "boundaries": [],
+  "relations": [
+    {
+      "from": "s1",
+      "to": "r0",
+      "label": "报送"
+    },
+    {
+      "from": "r0",
+      "to": "r1",
+      "label": "是"
+    },
+    {
+      "from": "r0",
+      "to": "r2",
+      "label": "是"
+    },
+    {
+      "from": "r1",
+      "to": "o1"
+    },
+    {
+      "from": "r1",
+      "to": "o2"
+    },
+    {
+      "from": "r2",
+      "to": "o1"
+    },
+    {
+      "from": "r2",
+      "to": "o2"
+    }
+  ],
+  "text_status": "待人工复核",
+  "text_overrides_applied": [],
+  "layout_engine": "grid",
+  "edges_drawn": 7,
+  "layout_feedback": {
+    "box_overlaps": 0,
+    "text_overflow": 0,
+    "text_overlaps": 0,
+    "clean": true,
+    "advice": [
+      "150mm 版芯下有效字号约 7.8pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+    ],
+    "edge_crossings": 1,
+    "font_note": "150mm 版芯下有效字号约 7.8pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+  }
+}
