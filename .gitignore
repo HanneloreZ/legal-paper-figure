@@ -22,3 +22,12 @@ Thumbs.db
 期刊样图库/
 *_testpack/
 .smoke_test_tmp/
+
+# local verification renders (never commit)
+out/
+out_*/
+show_*/
+md_*/
+r[0-9]_*/
+z_*/
+.legal_figure_mpl/
