@@ -1201,9 +1201,9 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         if best and best[0] >= 6.0:
             _L, x0, x1, y = best
             is_short = best[0] <= 16.0
-            dx_dir = pts[-1][0] - pts[0][0]
-            shift = ((1.2 if dx_dir < 0 else -1.2) if dx_dir != 0 else 0.0) if is_short else 0.0
-            # 悬浮到箭杆正上方（不骑线），y=箭杆-1.5，标签底部对齐该线 → 完全遮不到直杆
+            # 悬浮到箭杆正上方后，取消向箭尾的水平偏移，居中于箭杆，避免首字啃左框
+            shift = 0.0
+            # 悬浮到箭杆正上方（y=箭杆-1.5，va=bottom），标签底部贴该线 → 不遮箭杆、不啃相邻框
             ly = y - 1.5
             for q in (0.5, 0.3, 0.7, 0.2, 0.8):
                 lx = x0 + (x1 - x0) * q + shift
