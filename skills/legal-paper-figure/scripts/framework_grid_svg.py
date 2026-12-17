@@ -670,7 +670,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         placed_labels.append(box)
         return (vx + 2.5, my, "left")
 
-    def add_edge(pts, kind, lab, eid="", rail_vx=None):
+    def add_edge(pts, kind, lab, eid="", rail_vx=None, label_pts=None):
         nonlocal edges_drawn
         clean = [pts[0]]
         for p in pts[1:]:
@@ -712,7 +712,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 lt.set_path_effects([PE.withStroke(linewidth=4.4, foreground="white")])
                 edge_texts.append(lt)
             else:
-                pending_labels.append((lab, pts, eid))
+                pending_labels.append((lab, label_pts if label_pts else pts, eid))
 
     def _emit_rail_label(lab, lx, ly, ha):
         lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT,
@@ -863,8 +863,14 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         if lab and (d, lab) in _merge_dups:
             if (d, lab) in _merge_emitted:
                 lab = None
+                _trunk_lp = None
             else:
                 _merge_emitted.add((d, lab))
+                _bus = bus_y_of.get((s, d))
+                _ty = _bus if _bus is not None else (sy + sh + dy) / 2.0
+                _trunk_lp = [(cx_of[d], max(sy + sh, min(_ty, dy - 3.0))), (cx_of[d], dy)]
+        else:
+            _trunk_lp = None
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
         if len(out_fwd.get(s, [])) > 1:
             ex = cx_of[s]
@@ -915,7 +921,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
                 pts = [sp, (rx, sp[1]), (rx, tp[1]), tp]
                 _rail = rx
-        add_edge(pts, kind, lab, eid=eid, rail_vx=_rail)
+        add_edge(pts, kind, lab, eid=eid, rail_vx=_rail, label_pts=_trunk_lp)
         for i in range(len(pts) - 1):
             (x1, y1), (x2, y2) = pts[i], pts[i + 1]
             if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
@@ -1005,9 +1011,10 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
-            ax.plot([x, x + 9], [ly, ly], color=est["color"], linewidth=est["lw"],
-                    linestyle=est["ls"], zorder=6)
-            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 9, ly),
+            _seg = ax.plot([x, x + 8.0], [ly, ly], color=est["color"], linewidth=est["lw"],
+                           linestyle=est["ls"], zorder=6)[0]
+            _seg.set_solid_capstyle("butt")
+            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 8.6, ly),
                         arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
             t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
