@@ -837,7 +837,7 @@ SW_MAIN_PT = 8.5
 SW_EDGE_PT = 7.8
 SW_COL_GAP = 5.5
 SW_COL_GAP_WIDE = 11.0
-SW_HEADER_H = 8.5
+SW_HEADER_H = 10.0
 SW_PAD_X = 3.0
 SW_RAIL_H = 8.0
 SW_NUMS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮"
@@ -1084,6 +1084,13 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         elif rs == rd and cd == cs + 1:
             # 同行紧邻右向：水平直线，右/左侧边中点
             pts = [(sx + sw, sy + sh / 2), (dx, dy + dh / 2)]
+            add_edge(pts, kind, lab, eid)
+        elif cd == cs and rd != rs:
+            # 同列跨行（如 ③→④ 向上反馈）：顶底直连，不走右侧绕弯
+            if rd > rs:
+                pts = [(sx + sw / 2, sy + sh), (dx + dw / 2, dy)]
+            else:
+                pts = [(sx + sw / 2, sy), (dx + dw / 2, dy + dh)]
             add_edge(pts, kind, lab, eid)
         else:
             # 正向跨行/跨列：源框右侧 → 源列右走廊 → 目标行槽 → 目标框顶/底
