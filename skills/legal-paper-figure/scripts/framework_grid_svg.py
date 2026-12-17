@@ -736,12 +736,14 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         gap_groups[node_sec[e[0]]].append(e)
     from collections import Counter
     for g, lst in gap_groups.items():
-        # 分组：同源+同目标行的多条边共用一条总线（决策分支齐平）；再按方向排序各组
+        # 分组：汇流(同目标多入)按目标归组→各入边等高并列；分叉(同源多出)按源归组→共用一条主干再分。
+        tg_in = Counter(e[1] for e in lst)
         groups = defaultdict(list)
         for e in lst:
-            groups[(e[0], sub_rank.get(e[1], 0))].append(e)
+            key = (e[1], sub_rank.get(e[1], 0)) if tg_in[e[1]] > 1 else (e[0], sub_rank.get(e[1], 0))
+            groups[key].append(e)
         glist = list(groups.items())
-        glist.sort(key=lambda kv: 0 if cx_of[kv[0][0]] > cx_of[kv[1][0][1]] else 1)
+        glist.sort(key=lambda kv: 0 if cx_of[kv[1][0][0]] > cx_of[kv[1][0][1]] else 1)
         for gi, (_key, es) in enumerate(glist):
             bus = _bus_in_gap(g, gi, max(len(glist), 1))
             for e in es:
@@ -753,6 +755,12 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         ex, tx = exit_x[(s, d)], enter_x[(s, d)]
         eid = "%s>%s" % (s, d)
+        # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
+        if len(out_fwd.get(s, [])) > 1:
+            ex = cx_of[s]
+        # 汇流：同目标多条入边 → 并列等高、并到目标顶中心（备案/报备 并列）
+        if len(in_fwd.get(d, [])) > 1:
+            tx = cx_of[d]
         # 同列近似居中且通路清：强制中轴垂直直连（修 layered 竖箭偏左 + pdpcc→dec 3mm 微Z弯）
         if (abs(cx_of[s] - cx_of[d]) < 2.5
                 and _clear_descend(cx_of[d], sy + sh, dy, d)):
