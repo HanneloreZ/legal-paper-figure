@@ -11,6 +11,8 @@
 均来自指令书，锁定不变。
 """
 import os
+import re
+from collections import defaultdict
 
 from render_empirical_chart import CJK_STYLE_PRESETS, INK, _ensure_regular_songti_ttf
 
@@ -863,16 +865,16 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         col_idx[nid] = (phase_ids.index(ph) if ph in phase_ids else 0,
                         role_ids.index(sec) if sec in role_ids else 0)
 
-    # 列间走廊：带标签的同行紧邻边跨越的间隙放宽至 11.0
-    labeled_gap = set()
+    # 列间走廊：按跨越同行紧邻边的“标签实宽 + 6mm”动态放宽该间隙（修“形成结论”压框/劈穿）
+    gap_need = [SW_COL_GAP] * max(nP - 1, 0)
     for (s, d, lab, kind) in edges:
         if s in col_idx and d in col_idx and lab:
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
-            if rs == rd and cd == cs + 1:
-                labeled_gap.add(cs)
-    col_gaps = [SW_COL_GAP_WIDE if i in labeled_gap else SW_COL_GAP
-                for i in range(max(nP - 1, 0))]
+            if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
+                need = meas.width_mm(lab, SW_EDGE_PT) + 6.0
+                gap_need[cs] = max(gap_need[cs], min(need, 18.0))
+    col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
                    for (s, d, _l, kind) in edges if s in col_idx and d in col_idx)
@@ -890,9 +892,28 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     gap_mid = {i: col_x0[phase_ids[i]] + col_w + col_gaps[i] / 2.0
                for i in range(nP - 1)}
 
-    # 序号按 (phase_index, role_index) 生成，整体折行
-    order = sorted(nodes, key=lambda n: (col_idx[n][0], col_idx[n][1]))
-    num_of = {n: SW_NUMS[i] for i, n in enumerate(order)}
+    # 序号按“有向边拓扑顺序”编号（Kahn，tie 列/行序），修列优先导致的 ②→④→③ 倒序
+    from collections import deque
+    indeg = {n: 0 for n in nodes}
+    adj_sw = defaultdict(list)
+    for (s, d, _l, k) in edges:
+        if k == "feedback" or s not in nodes or d not in nodes or s == d:
+            continue
+        adj_sw[s].append(d); indeg[d] += 1
+    ready = sorted([n for n in nodes if indeg[n] == 0], key=lambda n: (col_idx[n][0], col_idx[n][1]))
+    dq = deque(ready)
+    order = []
+    while dq:
+        dq = deque(sorted(dq, key=lambda n: (col_idx[n][0], col_idx[n][1])))
+        n = dq.popleft(); order.append(n)
+        for m in adj_sw[n]:
+            indeg[m] -= 1
+            if indeg[m] == 0:
+                dq.append(m)
+    for n in nodes:                      # 环/孤立补尾
+        if n not in order:
+            order.append(n)
+    num_of = {n: SW_NUMS[min(i, len(SW_NUMS) - 1)] for i, n in enumerate(order)}
     node_lines = {}
     for nid in nodes:
         text = f"{num_of[nid]} {nodes[nid][1]}"
@@ -1001,6 +1022,20 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     pending_labels = []
     placed_labels = []
 
+    # 同源多条正向出边 → 在源框右侧竖向对称分离出点（修“②两条出边在右框边未上下分离”）
+    out_fwd_sw = defaultdict(list)
+    for (s, d, lab, kind) in edges:
+        if s in pos and d in pos and kind != "feedback":
+            cs, rs = col_idx[s]; cd, rd = col_idx[d]
+            if not (cd < cs):
+                out_fwd_sw[s].append(d)
+    exit_eidx = {}
+    for s, ds in out_fwd_sw.items():
+        dss = sorted(set(ds), key=lambda d: (col_idx[d][0], col_idx[d][1]))
+        m = len(dss)
+        for i, d in enumerate(dss):
+            exit_eidx[(s, d)] = (i, m)
+
     def add_edge(pts, kind, lab, eid=""):
         nonlocal edges_drawn
         clean = [pts[0]]
@@ -1056,7 +1091,9 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
             k = gap_bus_count.get(gi, 0)
             gap_bus_count[gi] = k + 1
             x_bus = gap_mid[gi] + (k - 0.5) * 1.6
-            ey = sy + sh / 2.0
+            _i, _m = exit_eidx.get((s, d), (0, 1))
+            _off = ((_i - (_m - 1) / 2.0) * max(2.2, sh * 0.24)) if _m > 1 else 0.0
+            ey = min(max(sy + sh / 2.0 + _off, sy + 2.0), sy + sh - 2.0)
             if rd >= rs:
                 gy = dy - 2.0
                 enter = (dx + dw / 2, dy)
@@ -1169,9 +1206,38 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     RIGHT_BAND = 9.0
     CENTER_GAP = 3.0
     ROW_GAP = 3.0
-    LEFT_BAND = 14.0        # 放纵轴标题 + high 的左余量
+    LEFT_BAND = 20.0        # 放纵轴标题（正立竖排）+ high/low 极性词的左余量
     shades = ("#F4F3EF", "#FFFFFF", "#FFFFFF", "#F4F3EF")
-    cell_pos = {"q1": (0, 0), "q2": (1, 0), "q3": (0, 1), "q4": (1, 1)}
+
+    # —— 按 cell 标签里的极性词解析真实列/行（修复轴极性左右镜像致命错）——
+    def _axis_val(tok):
+        for ax in ("x", "y"):
+            a = axes.get(ax, {})
+            hi, lo = a.get("high", ""), a.get("low", "")
+            if hi and (tok == hi or hi.startswith(tok) or tok in hi):
+                return (ax, "high")
+            if lo and (tok == lo or lo.startswith(tok) or tok in lo):
+                return (ax, "low")
+        return None
+
+    posmap = {}
+    for index, (cid, clabel, items) in enumerate(cells):
+        toks = re.split(r"[·/／、，,]", str(clabel))
+        xv = yv = None
+        for t in toks:
+            m = _axis_val(t.strip())
+            if m is None:
+                continue
+            if m[0] == "x":
+                xv = m[1]
+            elif m[0] == "y":
+                yv = m[1]
+        if xv and yv:
+            col = 0 if xv == "low" else 1        # x 低→左、高→右
+            row = 0 if yv == "high" else 1        # y 高→顶行、低→底行
+            posmap[cid] = (col, row)
+        else:
+            posmap[cid] = (index % 2, index // 2)
 
     X0 = MARGIN_X
     plot_x0 = X0 + LEFT_BAND
@@ -1209,7 +1275,7 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     node_texts = []
     box_list = []
     for index, (cid, clabel, items) in enumerate(cells):
-        cxi, cyi = cell_pos.get(cid, (index % 2, index // 2))
+        cxi, cyi = posmap.get(cid, (index % 2, index // 2))
         bx = plot_x0 + cxi * (cell_w + CENTER_GAP)
         by = matrix_top + cyi * (row_h + ROW_GAP)
         box_list.append((bx, by, cell_w, row_h))
@@ -1226,24 +1292,32 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
             yy += max(1, len(lines)) * item_pt_h + 1.4
 
-    # —— 十字坐标轴 ——
-    ax.plot([cx_axis, cx_axis], [matrix_top, matrix_bottom], color=INK, lw=1.0, zorder=3)
-    ax.plot([plot_x0, plot_x1], [cy_axis, cy_axis], color=INK, lw=1.0, zorder=3)
+    # —— 十字坐标轴（带轴端小箭头）——
+    ax.annotate("", xy=(cx_axis, matrix_top - 1.0), xytext=(cx_axis, matrix_bottom),
+                arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.0, mutation_scale=9), zorder=3)
+    ax.annotate("", xy=(plot_x1 + 1.5, cy_axis), xytext=(plot_x0, cy_axis),
+                arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.0, mutation_scale=9), zorder=3)
 
-    # —— 轴端极性 + 轴标题（均在空白带内，互不压单元）——
+    # —— 轴端极性 + 轴标题（均在空白带内，y 极性/标题移到左带、与底轴彻底隔离）——
     edge_texts = []
-    ax.text(cx_axis, matrix_top - 1.5, axes["y"]["high"], ha="center", va="bottom",
-            fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(cx_axis, matrix_bottom + 1.5, axes["y"]["low"], ha="center", va="top",
-            fontsize=Q_POL_PT, color=INK, zorder=5)
+
+    def _stack(txt):   # 正立竖排：逐字成行，避免中文躺倒 90°
+        return "\n".join(txt[:1]) if len(txt) == 1 else "\n".join(list(txt))
+
+    # y 轴：标题 + 极性词都放左侧带（竖排正立），顶端=high、底端=low
+    ax.text(X0 + 3.0, cy_axis, _stack(axes["y"]["label"]), ha="center", va="center",
+            fontsize=Q_LABEL_PT, color=INK, zorder=5, linespacing=1.05)
+    ax.text(X0 + 12.0, matrix_top + row_h * 0.5, _stack(axes["y"]["high"]), ha="center", va="center",
+            fontsize=Q_POL_PT, color=INK, zorder=5, linespacing=1.05)
+    ax.text(X0 + 12.0, matrix_bottom - row_h * 0.5, _stack(axes["y"]["low"]), ha="center", va="center",
+            fontsize=Q_POL_PT, color=INK, zorder=5, linespacing=1.05)
+    # x 轴：低/高 落在底轴左右端，轴标题居中下方
     ax.text(plot_x0, matrix_bottom + 1.5, axes["x"]["low"], ha="left", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
     ax.text(plot_x1, matrix_bottom + 1.5, axes["x"]["high"], ha="right", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(cx_axis, matrix_bottom + 7.5, axes["x"]["label"], ha="center", va="top",
+    ax.text(cx_axis, matrix_bottom + 1.5, axes["x"]["label"], ha="center", va="top",
             fontsize=Q_LABEL_PT, color=INK, zorder=5)
-    ax.text(X0 + 4.0, cy_axis, axes["y"]["label"], ha="center", va="center",
-            fontsize=Q_LABEL_PT, color=INK, rotation=90, zorder=5)
 
     meta = {
         "engine": "grid",
