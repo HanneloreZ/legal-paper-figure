@@ -375,25 +375,73 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     nsec = len(sec_ids)
 
     # —— 先算每个节点在带内的"局部坐标"（x 与 y_local 与间隙无关，可先定）——
-    loc = {}
-    for sid in sec_ids:
-        band_h, band_content_h, row_spec, _tl = band_layout[sid]
-        off = (band_h - band_content_h) / 2.0
-        ry = off
-        for (row_h, cells, slot_w, gap_r) in row_spec:
-            row_total = slot_w * len(cells) + gap_r * (len(cells) - 1)
-            x_start = CONTENT_X0 + PAD_X + max(0.0, (CONTENT_W - 2 * PAD_X - row_total) / 2.0)
-            cxp = x_start
-            for (nid, node_w, lines, avail) in cells:
-                nx = cxp + (slot_w - node_w) / 2.0
-                nh = row_h
-                ny = ry
-                loc[nid] = (nx, ny, node_w, nh)
-                cxp += slot_w + gap_r
-            ry += row_h + SUB_ROW_GAP
+    def _assign_x():
+        _loc = {}
+        for _sid in sec_ids:
+            _bh, _bch, _rspec, _tl = band_layout[_sid]
+            _off = (_bh - _bch) / 2.0
+            _ry = _off
+            for _ri, (_row_h, _cells, _slot_w, _gap_r) in enumerate(_rspec):
+                _cm = {c[0]: c for c in _cells}
+                _order = [_n for _n in rows_of[_sid][_ri] if _n in _cm]
+                _row_total = _slot_w * len(_order) + _gap_r * (len(_order) - 1)
+                _xs = CONTENT_X0 + PAD_X + max(0.0, (CONTENT_W - 2 * PAD_X - _row_total) / 2.0)
+                _cxp = _xs
+                for _nid in _order:
+                    _cw = _cm[_nid][1]
+                    _nx = _cxp + (_slot_w - _cw) / 2.0
+                    _loc[_nid] = (_nx, _ry, _cw, _row_h)
+                    _cxp += _slot_w + _gap_r
+                _ry += _row_h + SUB_ROW_GAP
+        return _loc
 
+    loc = _assign_x()
     cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
+
+    # —— 交叉消解（Sugiyama 重心法）：按邻居 x 重心重排行内节点，多轮迭代收敛 ——
+    #    仅重排宽度一致的多节点行（node_w=slot_w），单节点行天然不动。
+    from collections import defaultdict
+    _adj = defaultdict(set)
+    for (_s, _d, _l, _k) in edges:
+        if _k == "feedback" or _s not in loc or _d not in loc or _s == _d:
+            continue
+        _adj[_s].add(_d); _adj[_d].add(_s)
+
+    def _gap_crossings():
+        # 只统计同分区间隙内两两前向边的交叉，用于择优保留
+        segs = []
+        for (_s, _d, _l, _k) in edges:
+            if _k == "feedback" or _s not in cx_of or _d not in cx_of:
+                continue
+            if node_sec.get(_s, 0) != node_sec.get(_d, 0) - 1:
+                continue
+            segs.append((cx_of[_s], cx_of[_d]))
+        c = 0
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                (a1, b1), (a2, b2) = segs[i], segs[j]
+                if (a1 - a2) * (b1 - b2) < 0:
+                    c += 1
+        return c
+
+    for _it in range(4):
+        _pre = _gap_crossings()
+        for _sid in sec_ids:
+            for _ri, _row in enumerate(rows_of[_sid]):
+                if len(_row) < 2:
+                    continue
+                _bary = {}
+                for _nid in _row:
+                    _nb = [cx_of[_m] for _m in _adj[_nid] if _m in cx_of]
+                    _bary[_nid] = (sum(_nb) / len(_nb)) if _nb else cx_of[_nid]
+                rows_of[_sid][_ri] = sorted(_row, key=lambda n: (_bary[n], _row.index(n)))
+        loc = _assign_x()
+        cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
+        if _gap_crossings() >= _pre:
+            break
+
     node_sec = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
+    cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
     col_idx = {}   # nid -> (sid, row_idx, col_idx)，供“同行紧邻直线”判定
     for sid, rows in rows_of.items():
         for ri, row in enumerate(rows):
@@ -919,6 +967,19 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         "edges_drawn": edges_drawn,
         "edge_crossings": _count_crossings(edge_polys.values()),
     }
+    if os.environ.get("GRID_DEBUG"):
+        import sys as _s
+        _s.stderr.write("== rows_of ==\n")
+        for _sid in sec_ids:
+            _s.stderr.write("  %s: %s\n" % (_sid, rows_of[_sid]))
+        _s.stderr.write("== pos (x,y,w,h;cx) ==\n")
+        for _nid in nodes:
+            _x, _y, _w, _h = pos[_nid]
+            _s.stderr.write("  %-7s x=%5.1f y=%5.1f w=%5.1f h=%5.1f cx=%5.1f bot=%5.1f\n"
+                            % (_nid, _x, _y, _w, _h, _x + _w / 2, _y + _h))
+        _s.stderr.write("== edge pts ==\n")
+        for _k, _p in edge_polys.items():
+            _s.stderr.write("  %s\n" % (" -> ".join("(%.1f,%.1f)" % (a, b) for a, b in _p)))
     return fig, ax, node_texts, edge_texts, meta
 
 
