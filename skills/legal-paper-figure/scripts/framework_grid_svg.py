@@ -616,30 +616,22 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 all_verticals.append((x1, min(y1, y2), max(y1, y2), eid))
         if lab:
             if rail_vx is not None:
-                # 回流轨道标签：优先轨道右侧，但必须完整落在画布内（否则触发 render 端
-                # beyond_canvas 把整图回缩到 ~117mm/6.11pt）；放不下时改走轨道内侧（左）。
+                # Gemini R3-A：回流轨道标签改“单列竖排”，水平中心严格对齐轨道竖线，
+                # 只用白描边打断回流虚线本身，绝不骑压泳道右竖边框（旧横排 4 字的白垫
+                # 会咬断“立法形式”泳道右边框），且竖排宽度≈单字宽，天然不会越出右画布触发
+                # render 端 beyond_canvas 回缩。竖直块中心取回流段中点，越界则夹回画布。
                 my = (pts[0][1] + pts[-1][1]) / 2.0
-                lw = meas.width_mm(lab, EDGE_PT) + 1.5
-                rlim = W_mm - 0.6  # 数据坐标右内边界（mm）
-                picked = None
-                for lx0, ha in ((rail_vx + 3.0, "left"), (rail_vx - 2.2, "right"),
-                                (rail_vx + 6.0, "left")):
-                    left = lx0 if ha == "left" else lx0 - lw
-                    if left < 0.6 or left + lw > rlim:
-                        continue  # 越出画布则跳过，避免回缩
-                    box = (left, my - 1.8, lw, 3.6)
-                    if not _box_hit(box, node_boxes_mm, pad=1.5) and not _box_hit(box, placed_labels, pad=1.0):
-                        picked = (lx0, ha, box)
-                        break
-                if picked is None:
-                    # 兜底：贴轨道内侧（右对齐）并夹进画布，绝不越界
-                    lx = min(rail_vx - 2.2, rlim)
-                    left = max(0.6, lx - lw)
-                    lx = min(left + lw, rlim)
-                    box = (lx - lw, my - 1.8, lw, 3.6)
-                    picked = (lx, "right", box)
-                placed_labels.append(picked[2])
-                _emit_rail_label(lab, picked[0], my, picked[1])
+                ch_w = max(meas.width_mm(c, EDGE_PT) for c in lab) + 1.6
+                line_h = EDGE_PT * LINE_FACTOR * 25.4 / 72.0
+                blk_h = len(lab) * line_h
+                cyy = max(MARGIN_Y + blk_h / 2.0 + 0.6,
+                          min(my, H_mm - MARGIN_Y - blk_h / 2.0 - 0.6))
+                box = (rail_vx - ch_w / 2.0, cyy - blk_h / 2.0, ch_w, blk_h)
+                placed_labels.append(box)
+                lt = ax.text(rail_vx, cyy, "\n".join(lab), ha="center", va="center",
+                             fontsize=EDGE_PT, color="#333333", zorder=6, linespacing=1.0)
+                lt.set_path_effects([PE.withStroke(linewidth=3.2, foreground="white")])
+                edge_texts.append(lt)
             else:
                 pending_labels.append((lab, pts, eid))
 
@@ -1275,6 +1267,7 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     CENTER_GAP = 3.0
     ROW_GAP = 3.0
     LEFT_BAND = 20.0        # 放纵轴标题（正立竖排）+ high/low 极性词的左余量
+    HEAD_TOP = 3.0          # Gemini R3-B：同行标题顶锚定统一基线（距框顶 mm）
     shades = ("#F4F3EF", "#FFFFFF", "#FFFFFF", "#F4F3EF")
 
     # —— 按 cell 标签里的极性词解析真实列/行（修复轴极性左右镜像致命错）——
@@ -1351,23 +1344,27 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
                                facecolor=shades[index % 4], edgecolor="#D5D3CC",
                                linewidth=0.7, zorder=1))
         head, item_lines, hh, ih = blocks[cid]
-        # 内容整体在单元内垂直居中；水平按 cell_align（默认居中）
-        block_h = hh + ih
-        start_y = by + (row_h - block_h) / 2.0
+        # Gemini R3-B：同行标题顶锚定到统一基线（距各自框顶 HEAD_TOP），
+        # 使 低·实质 与 高·实质 严格水平对齐；条目块整体水平居中、块内左对齐，
+        # 既杜绝逐行居中的圆点锯齿，又消除贴左边框造成的右半大片空白。
+        head_top = by + HEAD_TOP
         tx = bx + cell_w / 2.0
         ha = "center" if cell_align == "center" else ("left" if cell_align == "left" else "right")
         if cell_align == "left":
             tx = bx + Q_PAD
         elif cell_align == "right":
             tx = bx + cell_w - Q_PAD
-        # 条目块：始终内部左对齐（圆点齐列、杜绝逐行居中造成的锯齿），
-        # 整体贴单元格左内边距 → 视觉上"居中偏左"，标题仍按 cell_align 居中。
-        itx = bx + Q_PAD
+        max_w = 0.0
+        for lines in item_lines:
+            for ln in lines:
+                max_w = max(max_w, meas.width_mm(ln, Q_MAIN_PT))
+        block_w = min(max_w, cell_w - 2 * Q_PAD)
+        itx = bx + max(Q_PAD, (cell_w - block_w) / 2.0)
         itha = "left"
-        ax.text(tx, start_y, "\n".join(head), ha=ha, va="top",
+        ax.text(tx, head_top, "\n".join(head), ha=ha, va="top",
                 fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
                 linespacing=1.15)
-        yy = start_y + hh + 1.0
+        yy = head_top + hh + 1.0
         for lines in item_lines:
             ax.text(itx, yy, "\n".join(lines), ha=itha, va="top",
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
@@ -1394,11 +1391,11 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     ax.text(X0 + 12.0, matrix_bottom - row_h * 0.5, _stack(axes["y"]["low"]), ha="center", va="center",
             fontsize=Q_POL_PT, color=INK, zorder=5, linespacing=1.05)
     # x 轴：低/高 落在底轴左右端，轴标题居中下方
-    ax.text(plot_x0, matrix_bottom + 1.5, axes["x"]["low"], ha="left", va="top",
+    ax.text(plot_x0, matrix_bottom + 2.8, axes["x"]["low"], ha="left", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(plot_x1, matrix_bottom + 1.5, axes["x"]["high"], ha="right", va="top",
+    ax.text(plot_x1, matrix_bottom + 2.8, axes["x"]["high"], ha="right", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(cx_axis, matrix_bottom + 1.5, axes["x"]["label"], ha="center", va="top",
+    ax.text(cx_axis, matrix_bottom + 2.8, axes["x"]["label"], ha="center", va="top",
             fontsize=Q_LABEL_PT, color=INK, zorder=5)
 
     meta = {
