@@ -194,6 +194,14 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
         moved = final[-2][-1] + final[-1]
         if meas.width_mm(final[-2][:-1], pt) <= max_w_mm and meas.width_mm(moved, pt) <= max_w_mm:
             final = final[:-2] + [final[-2][:-1], moved]
+    # 消除“单字独占行”（如 核对事实/与/程序）：把该行单字与相邻行合并，优先从上一行借 1 字
+    for i in range(1, len(final)):
+        if len(final[i]) == 1 and len(final[i - 1]) >= 2:
+            cand = final[i - 1][-1] + final[i]
+            if meas.width_mm(cand, pt) <= max_w_mm and meas.width_mm(final[i - 1][:-1], pt) <= max_w_mm:
+                final[i - 1] = final[i - 1][:-1]
+                final[i] = cand
+    final = [ln for ln in final if ln != ""]
     assert "".join(final) == text, f"折行丢失字符: {text!r} -> {final!r}"
     return final
 
