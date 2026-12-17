@@ -616,19 +616,30 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 all_verticals.append((x1, min(y1, y2), max(y1, y2), eid))
         if lab:
             if rail_vx is not None:
-                # 回流轨道标签：放竖直轨道右侧（避开横向连接段压节点）
+                # 回流轨道标签：优先轨道右侧，但必须完整落在画布内（否则触发 render 端
+                # beyond_canvas 把整图回缩到 ~117mm/6.11pt）；放不下时改走轨道内侧（左）。
                 my = (pts[0][1] + pts[-1][1]) / 2.0
                 lw = meas.width_mm(lab, EDGE_PT) + 1.5
-                for off, ha in ((3.0, "left"), (-3.0, "right"), (6.0, "left")):
-                    box = (rail_vx + off if ha == "left" else rail_vx + off - lw,
-                           my - 1.8, lw, 3.6)
+                rlim = W_mm - 0.6  # 数据坐标右内边界（mm）
+                picked = None
+                for lx0, ha in ((rail_vx + 3.0, "left"), (rail_vx - 2.2, "right"),
+                                (rail_vx + 6.0, "left")):
+                    left = lx0 if ha == "left" else lx0 - lw
+                    if left < 0.6 or left + lw > rlim:
+                        continue  # 越出画布则跳过，避免回缩
+                    box = (left, my - 1.8, lw, 3.6)
                     if not _box_hit(box, node_boxes_mm, pad=1.5) and not _box_hit(box, placed_labels, pad=1.0):
-                        placed_labels.append(box)
-                        _emit_rail_label(lab, rail_vx + off, my, ha)
+                        picked = (lx0, ha, box)
                         break
-                else:
-                    placed_labels.append((rail_vx + 3.0, my - 1.8, lw, 3.6))
-                    _emit_rail_label(lab, rail_vx + 3.0, my, "left")
+                if picked is None:
+                    # 兜底：贴轨道内侧（右对齐）并夹进画布，绝不越界
+                    lx = min(rail_vx - 2.2, rlim)
+                    left = max(0.6, lx - lw)
+                    lx = min(left + lw, rlim)
+                    box = (lx - lw, my - 1.8, lw, 3.6)
+                    picked = (lx, "right", box)
+                placed_labels.append(picked[2])
+                _emit_rail_label(lab, picked[0], my, picked[1])
             else:
                 pending_labels.append((lab, pts, eid))
 
@@ -836,17 +847,28 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         import collections
         items = [k for k in ("authorize", "flow", "guide", "feedback", "link", "file", "supervise")
                  if k in kinds_used]
-        total_w = sum(len(KIND_CN.get(k, k)) * MAIN_PT * 1.0 + 14 for k in items)
+        # v0.9.5 图例紧凑居中：按真实毫米字宽排布（旧估算 len*MAIN_PT 把"磅"当
+        # "毫米每字"，高估≈2.8× → 末项"报备/备案"被顶出右边界裁没，且越界文字
+        # 触发 render 端 beyond_canvas 把整图回缩到 ~117mm/6.11pt）。
+        _marker = 11.0      # 线段(0→9) + 箭头(→11) 占用宽
+        _text_gap = 2.0     # 箭头尾到文字起点的间隙
+        tw = {k: meas.width_mm(KIND_CN.get(k, k), EDGE_PT) for k in items}
+        n_it = len(items)
+        block_w = sum(_marker + _text_gap + tw[k] for k in items)
+        avail = W_mm - 2 * MARGIN_X
+        gap = (avail - block_w) / max(n_it - 1, 1)
+        gap = max(2.5, min(gap, 9.0))
+        total_w = block_w + gap * max(n_it - 1, 0)
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
             ax.plot([x, x + 9], [ly, ly], color=est["color"], linewidth=est["lw"],
                     linestyle=est["ls"], zorder=6)
-            ax.annotate("", xy=(x + 11, ly), xytext=(x + 9, ly),
+            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 9, ly),
                         arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
-            t = ax.text(x + 13, ly, KIND_CN.get(k, k), ha="left", va="center",
+            t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
-            x += 14 + len(KIND_CN.get(k, k)) * MAIN_PT * 1.0
+            x += _marker + _text_gap + tw[k] + gap
         # 图例文字不纳入 node_texts/edge_texts 的重叠检测主集，但已绘制
 
     meta = {
@@ -1338,12 +1360,16 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
             tx = bx + Q_PAD
         elif cell_align == "right":
             tx = bx + cell_w - Q_PAD
+        # 条目块：始终内部左对齐（圆点齐列、杜绝逐行居中造成的锯齿），
+        # 整体贴单元格左内边距 → 视觉上"居中偏左"，标题仍按 cell_align 居中。
+        itx = bx + Q_PAD
+        itha = "left"
         ax.text(tx, start_y, "\n".join(head), ha=ha, va="top",
                 fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
                 linespacing=1.15)
         yy = start_y + hh + 1.0
         for lines in item_lines:
-            ax.text(tx, yy, "\n".join(lines), ha=ha, va="top",
+            ax.text(itx, yy, "\n".join(lines), ha=itha, va="top",
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
             yy += max(1, len(lines)) * item_pt_h + 1.4
 
