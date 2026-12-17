@@ -867,8 +867,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             else:
                 _merge_emitted.add((d, lab))
                 _bus = bus_y_of.get((s, d))
-                _ty = _bus if _bus is not None else (sy + sh + dy) / 2.0
-                _trunk_lp = [(cx_of[d], max(sy + sh, min(_ty, dy - 3.0))), (cx_of[d], dy)]
+                if _bus is None:
+                    _bus = (sy + sh + dy) / 2.0
+                # 标签锚在汇流横梁所在的分区间隙白走廊里（略高于横梁），避开目标泳道顶边框，且与同排侧挂标签同基线
+                _cy = max(sy + sh + 1.0, min(_bus + 0.5, dy - 5.0))
+                _trunk_lp = [(cx_of[d], _cy - 1.5), (cx_of[d], _cy + 1.5)]
         else:
             _trunk_lp = None
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
@@ -1011,10 +1014,10 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
-            _seg = ax.plot([x, x + 8.0], [ly, ly], color=est["color"], linewidth=est["lw"],
+            _seg = ax.plot([x, x + 7.0], [ly, ly], color=est["color"], linewidth=est["lw"],
                            linestyle=est["ls"], zorder=6)[0]
             _seg.set_solid_capstyle("butt")
-            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 8.6, ly),
+            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 8.0, ly),
                         arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
             t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
