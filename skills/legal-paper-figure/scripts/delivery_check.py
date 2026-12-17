@@ -121,7 +121,7 @@ def check_framework(manifest, audit, caption_text):
                    f"（latin_fallback={fonts.get('latin_fallback')}, "
                    f"cjk_fallback={fonts.get('cjk_fallback')}）"))
     ps = manifest.get("print_size") or {}
-    if manifest.get("layout_engine") in ("graphviz", "d2"):
+    if manifest.get("layout_engine") in ("graphviz", "d2", "grid"):
         _eng = manifest.get("layout_engine")
         checks.append((f"版式为 {_eng} 自适应（正交绕线、文字贴框无重叠）", True,
                        ps.get("note", f"{_eng} 直接渲染；如需固定 150mm 单栏，请精简标签或拆图")))
