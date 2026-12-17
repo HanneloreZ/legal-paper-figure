@@ -204,8 +204,16 @@ def svg_text_overlaps(svg_text, tol=1.0):
             x = float(el.get("x")); y = float(el.get("y"))
         except (TypeError, ValueError):
             continue
-        fs_raw = _prop("font-size") or "11"
-        fs = float(re.sub(r"[^0-9.]", "", fs_raw) or 11)
+        fs_raw = _prop("font-size")
+        if not fs_raw:
+            # matplotlib 用 `font: 7.04px 'Family'` 简写，需从中取字号
+            st = el.get("style") or ""
+            mf = re.search(r"font:\s*(?:[A-Za-z0-9]+\s+)*([\d.]+)px", st)
+            fs_raw = mf.group(1) if mf else "11"
+        try:
+            fs = float(re.sub(r"[^0-9.]", "", fs_raw) or 11)
+        except (TypeError, ValueError):
+            fs = 11.0
         anchor = _prop("text-anchor") or "start"
         content = (el.text or "").strip()
         if not content:

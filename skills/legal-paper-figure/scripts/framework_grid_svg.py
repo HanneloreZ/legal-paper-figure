@@ -562,13 +562,16 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             dx_dir = points[-1][0] - points[0][0]
             shift = ((1.4 if dx_dir < 0 else -1.4) if dx_dir != 0 else 0.0) if is_short else 0.0
             lw = meas.width_mm(lab, EDGE_PT) + 2.0
-            for q in (0.5, 0.26, 0.74, 0.18, 0.82, 0.38, 0.62):
-                lx = x0 + (x1 - x0) * q + shift
-                box = (lx - lw / 2, y - 1.8, lw, 3.6)
-                if (not _box_hit(box, node_boxes_mm) and not _box_hit(box, placed_labels)
-                        and not _vseg_hit_box(box, eid)):
-                    placed_labels.append(box)
-                    return (lx, y, "center", is_short)
+            for dy_off in (0.0, -2.8, 2.8, -1.5, 1.5):
+                for q in (0.5, 0.26, 0.74, 0.18, 0.82, 0.38, 0.62):
+                    lx = x0 + (x1 - x0) * q + shift
+                    ly = y + dy_off
+                    box = (lx - lw / 2, ly - 1.8, lw, 3.6)
+                    if (not _box_hit(box, node_boxes_mm, pad=2.6)
+                            and not _box_hit(box, placed_labels, pad=1.0)
+                            and not _vseg_hit_box(box, eid)):
+                        placed_labels.append(box)
+                        return (lx, ly, "center", is_short)
             lx = x0 + (x1 - x0) * 0.5 + shift
             placed_labels.append((lx - lw / 2, y - 1.8, lw, 3.6))
             return (lx, y, "center", is_short)
@@ -588,7 +591,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         placed_labels.append(box)
         return (vx + 2.5, my, "left")
 
-    def add_edge(pts, kind, lab, eid=""):
+    def add_edge(pts, kind, lab, eid="", rail_vx=None):
         nonlocal edges_drawn
         clean = [pts[0]]
         for p in pts[1:]:
@@ -612,7 +615,28 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
                 all_verticals.append((x1, min(y1, y2), max(y1, y2), eid))
         if lab:
-            pending_labels.append((lab, pts, eid))
+            if rail_vx is not None:
+                # 回流轨道标签：放竖直轨道右侧（避开横向连接段压节点）
+                my = (pts[0][1] + pts[-1][1]) / 2.0
+                lw = meas.width_mm(lab, EDGE_PT) + 1.5
+                for off, ha in ((3.0, "left"), (-3.0, "right"), (6.0, "left")):
+                    box = (rail_vx + off if ha == "left" else rail_vx + off - lw,
+                           my - 1.8, lw, 3.6)
+                    if not _box_hit(box, node_boxes_mm, pad=1.5) and not _box_hit(box, placed_labels, pad=1.0):
+                        placed_labels.append(box)
+                        _emit_rail_label(lab, rail_vx + off, my, ha)
+                        break
+                else:
+                    placed_labels.append((rail_vx + 3.0, my - 1.8, lw, 3.6))
+                    _emit_rail_label(lab, rail_vx + 3.0, my, "left")
+            else:
+                pending_labels.append((lab, pts, eid))
+
+    def _emit_rail_label(lab, lx, ly, ha):
+        lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT,
+                     color="#333333", zorder=6)
+        lt.set_path_effects([PE.withStroke(linewidth=3.4, foreground="white")])
+        edge_texts.append(lt)
 
     # —— 分区前向边按"纯垂直 / 带折弯"两趟布线（微调1），同目标共线（微调3）——
     # —— 分类：回流 / 同层横向 / 正向（跨区 或 同区跨子行）——
@@ -662,8 +686,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             cur = enter_x[(s, d)]
             if any(abs(cur - fx) < 6.0 for fx in forbidden):
                 direction = 1.0 if cx_of[s] > cx_of[d] else -1.0
-                cands = [min(max(cur + direction * off, dx + 5.0), dx + dw - 5.0)
-                         for off in (9.0, 12.0, 15.0, -9.0, -12.0)]
+                # 多入边目标：充分散布；单入边目标：仅小幅偏移，尽量贴近框顶中心（修箭头偏左）
+                offs = (9.0, 12.0, 15.0) if len(in_fwd[d]) > 1 else (4.0, 6.0)
+                cands = [cur + direction * off for off in offs]
+                cands += [cur - direction * offs[0]]
+                cands = [min(max(c, dx + 5.0), dx + dw - 5.0) for c in cands]
                 best = next((c for c in cands if all(abs(c - fx) >= 6.0 for fx in forbidden)),
                             max(cands, key=lambda c: min((abs(c - fx) for fx in forbidden), default=99.0)))
                 enter_x[(s, d)] = best
@@ -731,6 +758,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             lo, hi = sy + sh + 2.0, dy - 2.0
             by = (lo + hi) / 2 if hi > lo else (sy + sh + dy) / 2
         eid = "%s>%s" % (s, d)
+        _rail = None
         if not _clear_descend(tx, by, dy, d):
             tx = _gutter_x(tx, by, dy, d)
         top_clear = _clear_descend(tx, by, dy, d)
@@ -751,7 +779,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 rail_idx += 1
                 sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
                 pts = [sp, (rx, sp[1]), (rx, tp[1]), tp]
-        add_edge(pts, kind, lab, eid=eid)
+                _rail = rx
+        add_edge(pts, kind, lab, eid=eid, rail_vx=_rail)
         for i in range(len(pts) - 1):
             (x1, y1), (x2, y2) = pts[i], pts[i + 1]
             if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
@@ -766,7 +795,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
         sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
-        add_edge([sp, (rx, sp[1]), (rx, tp[1]), tp], kind, lab, eid="%s>%s" % (s, d))
+        add_edge([sp, (rx, sp[1]), (rx, tp[1]), tp], kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
     for (s, d, lab, kind) in same_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         cs_, ds_ = col_idx.get(s), col_idx.get(d)
@@ -888,9 +917,15 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     for i, ph in enumerate(phase_ids):
         col_x0[ph] = cx
         cx += col_w + (col_gaps[i] if i < nP - 1 else 0.0)
-    col_cx = {ph: col_x0[ph] + col_w / 2.0 for ph in phase_ids}
     gap_mid = {i: col_x0[phase_ids[i]] + col_w + col_gaps[i] / 2.0
                for i in range(nP - 1)}
+
+    # 每列的左右分隔边界（首列左界=内容区左边、末列右界=表格外右边），节点/表头在边界间居中
+    col_left_b, col_right_b = {}, {}
+    for i, ph in enumerate(phase_ids):
+        col_left_b[ph] = CONTENT_X0 if i == 0 else gap_mid[i - 1]
+        col_right_b[ph] = X1 if i == nP - 1 else gap_mid[i]
+    col_cx = {ph: (col_left_b[ph] + col_right_b[ph]) / 2.0 for ph in phase_ids}
 
     # 序号按“有向边拓扑顺序”编号（Kahn，tie 列/行序），修列优先导致的 ②→④→③ 倒序
     from collections import deque
@@ -945,7 +980,8 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         ph = phase_ids[ci]
         h = row_node_h[r]
         cy = rows_y0[r] + row_h[r] / 2.0
-        pos[nid] = (col_x0[ph], cy - h / 2.0, col_w, h)
+        bx = col_cx[ph] - col_w / 2.0
+        pos[nid] = (bx, cy - h / 2.0, col_w, h)
 
     fig, ax = plt.subplots(figsize=(W_mm / MM_PER_IN, H_mm / MM_PER_IN))
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
@@ -1299,10 +1335,11 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
             yy += max(1, len(lines)) * item_pt_h + 1.4
 
-    # —— 十字坐标轴（带轴端小箭头）——
-    ax.annotate("", xy=(cx_axis, matrix_top - 1.0), xytext=(cx_axis, matrix_bottom),
+    # —— 十字坐标轴（轴端箭头延伸出四个方框之外，不与框边齐平）——
+    AX_EXT = 3.5
+    ax.annotate("", xy=(cx_axis, matrix_top - AX_EXT - 1.0), xytext=(cx_axis, matrix_bottom),
                 arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.0, mutation_scale=9), zorder=3)
-    ax.annotate("", xy=(plot_x1 + 1.5, cy_axis), xytext=(plot_x0, cy_axis),
+    ax.annotate("", xy=(plot_x1 + AX_EXT + 1.0, cy_axis), xytext=(plot_x0 - 1.0, cy_axis),
                 arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.0, mutation_scale=9), zorder=3)
 
     # —— 轴端极性 + 轴标题（均在空白带内，y 极性/标题移到左带、与底轴彻底隔离）——
