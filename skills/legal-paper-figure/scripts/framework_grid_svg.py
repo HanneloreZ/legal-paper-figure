@@ -693,14 +693,14 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 my = (pts[0][1] + pts[-1][1]) / 2.0
                 ch_w = max(meas.width_mm(c, EDGE_PT) for c in lab) + 1.6
                 line_h = EDGE_PT * LINE_FACTOR * 25.4 / 72.0
-                blk_h = len(lab) * line_h
+                blk_h = len(lab) * line_h + 1.8   # P2: 竖排白垫上下各 +0.9mm 呼吸感
                 cyy = max(MARGIN_Y + blk_h / 2.0 + 0.6,
                           min(my, H_mm - MARGIN_Y - blk_h / 2.0 - 0.6))
                 box = (rail_vx - ch_w / 2.0, cyy - blk_h / 2.0, ch_w, blk_h)
                 placed_labels.append(box)
                 lt = ax.text(rail_vx, cyy, "\n".join(lab), ha="center", va="center",
                              fontsize=EDGE_PT, color="#333333", zorder=6, linespacing=1.0)
-                lt.set_path_effects([PE.withStroke(linewidth=3.2, foreground="white")])
+                lt.set_path_effects([PE.withStroke(linewidth=4.4, foreground="white")])
                 edge_texts.append(lt)
             else:
                 pending_labels.append((lab, pts, eid))
@@ -850,6 +850,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 and _clear_descend(cx_of[d], sy + sh, dy, d)):
             add_edge([(cx_of[d], sy + sh), (cx_of[d], dy)], kind, lab, eid=eid)
             return
+        # A2b：非同组多入边目标，源中心落在目标顶边跨度内且垂直通路清 → 按源中心纯垂直直落
+        #       （政府底边正中出线直落管理措施，端口天然与“否”拉开，避免共用箭头/偏心出线）
+        if (len(in_fwd.get(d, [])) > 1 and not _collapsible.get(d)
+                and dx + 3.0 <= cx_of[s] <= dx + dw - 3.0
+                and _clear_descend(cx_of[s], sy + sh, dy, d)):
+            add_edge([(cx_of[s], sy + sh), (cx_of[s], dy)], kind, lab, eid=eid)
+            return
         # 同列近似居中且通路清：强制中轴垂直直连（修 layered 竖箭偏左 + pdpcc→dec 3mm 微Z弯）
         if (abs(cx_of[s] - cx_of[d]) < 2.5
                 and _clear_descend(cx_of[d], sy + sh, dy, d)):
@@ -887,8 +894,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             if abs(x1 - x2) < 0.6 and abs(y2 - y1) > 1.0:
                 drawn_verticals.append((x1, min(y1, y2), max(y1, y2)))
 
-    for (s, d, lab, kind) in sorted(fwd_edges, key=lambda e: 0 if abs(cx_of[e[0]] - cx_of[e[1]]) < 2.0 else 1):
-        _draw_forward(s, d, lab, kind)
+    # （正向边绘制移到回流/同层边之后，使主流程实线压在最上层、回流虚线在交点处自然断口避让）
 
     # 回流 / 同层横向
     for (s, d, lab, kind) in back_edges:
@@ -905,13 +911,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             lane_y = band_top[sd] - 2.0
         outs = [exit_x[(d, o)] for o in out_fwd.get(d, []) if (d, o) in exit_x]
         right_anchor = (max(outs) + 6.0) if outs else (dx + dw * 0.72)
-        enter_x = min(max(right_anchor, dx + dw - 7.0), dx + dw - 4.5)
-        enter_x = min(max(enter_x, dx + 5.0), dx + dw - 4.0)
+        _fb_enter = min(max(right_anchor, dx + dw - 7.0), dx + dw - 4.5)
+        _fb_enter = min(max(_fb_enter, dx + 5.0), dx + dw - 4.0)
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
         sp = (sx + sw, sy + sh / 2)
         if right_blocker:
-            pts = [sp, (rx, sy + sh / 2), (rx, lane_y), (enter_x, lane_y), (enter_x, dy + dh)]
+            pts = [sp, (rx, sy + sh / 2), (rx, lane_y), (_fb_enter, lane_y), (_fb_enter, dy + dh)]
         else:
             pts = [sp, (rx, sy + sh / 2), (rx, dy + dh / 2), (dx + dw, dy + dh / 2)]
         add_edge(pts, kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
@@ -929,6 +935,10 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         else:
             my = sy - 2.5
             add_edge([sp, (sp[0], my), (tp[0], my), tp], kind, lab, eid="%s>%s" % (s, d))
+
+    # —— 正向边最后绘制：主流程实线压在回流虚线之上，二者正交交叉处由实线白晕断虚线（过桥一致性）——
+    for (s, d, lab, kind) in sorted(fwd_edges, key=lambda e: 0 if abs(cx_of[e[0]] - cx_of[e[1]]) < 2.0 else 1):
+        _draw_forward(s, d, lab, kind)
 
     # —— 微调2：第二遍统一放标签（此时 all_verticals 完整，可避让所有竖段）——
     def _bg_color_at(y):
