@@ -227,7 +227,7 @@ EDGE_STYLE = {
     "flow":      dict(color="#262626", lw=0.9, ls="solid", arrow="-|>"),
     "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
     "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
-    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2, 1, 2)), arrow="-|>"),
+    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.6, 1.8)), arrow="-|>"),
     "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
     "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
 }
@@ -280,6 +280,10 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             changed = False
             for s, d, _l, k in edges:
                 if k == "feedback" or s not in sr or d not in sr or s == d:
+                    continue
+                # 同级 actor↔actor 不推子行（人大↔常委会、政府↔人大 等）：
+                #   保持单行三列，用同层横向短箭连接 提请/衔接，避免把 人民代表大会 位阶降级 + 触发右侧外轨道出画布
+                if nodes[s][2] == "actor" and nodes[d][2] == "actor":
                     continue
                 if sr[d] < sr[s] + 1:
                     sr[d] = sr[s] + 1
@@ -429,6 +433,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
 
     for _it in range(4):
         _pre = _gap_crossings()
+        _snapshot = {sid: [list(r) for r in rows_of[sid]] for sid in sec_ids}
+        _snap_loc, _snap_cx = dict(loc), dict(cx_of)
         for _sid in sec_ids:
             for _ri, _row in enumerate(rows_of[_sid]):
                 if len(_row) < 2:
@@ -446,6 +452,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         loc = _assign_x()
         cx_of = {nid: loc[nid][0] + loc[nid][2] / 2.0 for nid in loc}
         if _gap_crossings() >= _pre:
+            for sid in sec_ids:
+                rows_of[sid] = _snapshot[sid]
+            loc, cx_of = _snap_loc, _snap_cx
             break
 
     node_sec = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
@@ -736,7 +745,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     for d, ss_ in in_fwd.items():
         _ss = list(dict.fromkeys(ss_))
         _grps = set((node_sec.get(s, 0), sub_rank.get(s, 0)) for s in _ss)
-        _collapsible[d] = (len(_ss) > 1 and len(_grps) == 1)
+        _kd = set(k for (s, dd, _l, k) in fwd_edges if dd == d)
+        _collapsible[d] = (len(_ss) > 1 and len(_grps) == 1 and len(_kd) == 1)
     exit_x, enter_x = {}, {}
     for s, ds in out_fwd.items():
         dsu = sorted(set(ds), key=lambda dd: cx_of[dd]); sw = pos[s][2]; cs = cx_of[s]; m = len(dsu)
@@ -883,7 +893,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 pts = [(ex, sy + sh), (ex, by), (gx, by), (gx, jog), (cx_of[d], jog), (cx_of[d], dy)]
             else:
                 # 仍无解：右侧回流轨道兜底（绝不穿框）
-                rx = BAND_X1 + 3.5 + rail_idx * 2.2
+                rx = min(BAND_X1 + 3.5 + rail_idx * 2.2, W_mm - 2.2)
                 rail_idx += 1
                 sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
                 pts = [sp, (rx, sp[1]), (rx, tp[1]), tp]
@@ -913,7 +923,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         right_anchor = (max(outs) + 6.0) if outs else (dx + dw * 0.72)
         _fb_enter = min(max(right_anchor, dx + dw - 7.0), dx + dw - 4.5)
         _fb_enter = min(max(_fb_enter, dx + 5.0), dx + dw - 4.0)
-        rx = BAND_X1 + 3.5 + rail_idx * 2.2
+        rx = min(BAND_X1 + 3.5 + rail_idx * 2.2, W_mm - 2.2)
         rail_idx += 1
         sp = (sx + sw, sy + sh / 2)
         if right_blocker:
