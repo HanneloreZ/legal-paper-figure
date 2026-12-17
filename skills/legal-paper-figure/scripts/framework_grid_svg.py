@@ -1106,6 +1106,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     edge_texts = []
     edges_drawn = 0
     gap_bus_count = {}
+    used_faces = {}   # (target, side) -> [enter_y...]，多线共享端面时 ±3.5mm 对称错开
     pending_labels = []
     placed_labels = []
 
@@ -1123,6 +1124,40 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         for i, d in enumerate(dss):
             exit_eidx[(s, d)] = (i, m)
 
+    def _seg_clear(p1, p2, s, d, pad=2.0):
+        """正交线段 p1→p2 是否避开除 s/d 外的所有节点框。"""
+        lo_x, hi_x = min(p1[0], p2[0]) - pad, max(p1[0], p2[0]) + pad
+        lo_y, hi_y = min(p1[1], p2[1]) - pad, max(p1[1], p2[1]) + pad
+        for nid, (bx, by, bw, bh) in pos.items():
+            if nid in (s, d):
+                continue
+            if not (hi_x < bx or bx + bw < lo_x or hi_y < by or by + bh < lo_y):
+                return False
+        return True
+
+    def _rounded_path(pts, r=2.0):
+        """正交折线转带圆角的 matplotlib Path（每拐点 r=min(r,0.35·两侧段长)，CURVE3）。"""
+        if len(pts) < 3:
+            return Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
+        verts, codes = [], []
+        verts.append(pts[0]); codes.append(Path.MOVETO)
+        for i in range(1, len(pts) - 1):
+            x0, y0 = pts[i - 1]; x1, y1 = pts[i]; x2, y2 = pts[i + 1]
+            l1 = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+            l2 = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+            rr = min(r, 0.35 * l1, 0.35 * l2)
+            if rr < 0.05 or l1 < 1e-6 or l2 < 1e-6:
+                verts.append((x1, y1)); codes.append(Path.LINETO); continue
+            u1 = ((x1 - x0) / l1, (y1 - y0) / l1)
+            u2 = ((x2 - x1) / l2, (y2 - y1) / l2)
+            p_in = (x1 - u1[0] * rr, y1 - u1[1] * rr)
+            p_out = (x1 + u2[0] * rr, y1 + u2[1] * rr)
+            verts.append(p_in); codes.append(Path.LINETO)
+            verts.append((x1, y1)); codes.append(Path.CURVE3)
+            verts.append(p_out); codes.append(Path.CURVE3)
+        verts.append(pts[-1]); codes.append(Path.LINETO)
+        return Path(verts, codes)
+
     def add_edge(pts, kind, lab, eid=""):
         nonlocal edges_drawn
         clean = [pts[0]]
@@ -1131,7 +1166,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 clean.append(p)
         pts = clean
         est = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND])
-        shape = Path(pts, [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1))
+        shape = _rounded_path(pts, 2.0)
         arr = FancyArrowPatch(path=shape, arrowstyle=est["arrow"], mutation_scale=8,
                               linewidth=est["lw"], color=est["color"],
                               linestyle=est["ls"], zorder=2.5 + edges_drawn * 0.001,
@@ -1140,7 +1175,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                               PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
-        edge_polys.append(pts)
+        edge_polys.append(pts)  # 交叉统计仍按原始折点
         if lab:
             pending_labels.append((lab, pts, eid))
 
@@ -1180,22 +1215,45 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 pts = [(sx + sw / 2, sy), (dx + dw / 2, dy + dh)]
             add_edge(pts, kind, lab, eid)
         else:
-            # 正向跨行/跨列：源框右侧 → 源列右走廊 → 目标行槽 → 目标框顶/底
-            gi = cs if cs < nP - 1 else cs - 1
-            k = gap_bus_count.get(gi, 0)
-            gap_bus_count[gi] = k + 1
-            x_bus = gap_mid[gi] + (k - 0.5) * 1.6
-            _i, _m = exit_eidx.get((s, d), (0, 1))
-            _off = ((_i - (_m - 1) / 2.0) * max(2.2, sh * 0.24)) if _m > 1 else 0.0
-            ey = min(max(sy + sh / 2.0 + _off, sy + 2.0), sy + sh - 2.0)
-            if rd >= rs:
-                gy = dy - 2.0
-                enter = (dx + dw / 2, dy)
+            # R10 正向跨行/跨列：1 弯 L 线优先三级路由（竖先L→横先L→圆角走廊），端面占用错开
+            s_cx, s_cy = sx + sw / 2.0, sy + sh / 2.0
+            d_cx, d_cy = dx + dw / 2.0, dy + dh / 2.0
+            down = rd >= rs
+            enter_face = "L" if s_cx <= d_cx else "R"
+            face_key = (d, enter_face)
+            used = used_faces.setdefault(face_key, [])
+            side_off = ((len(used) - (len(used)) // 2) * 3.5) if used else 0.0
+            # P1 竖先 L：源底/顶中点出 → (s_cx, 目标侧边中点) 单弯 → 目标左/右边中点入
+            ent_y = min(max(d_cy + side_off, dy + 3.0), dy + dh - 3.0)
+            ent_pt = (dx, ent_y) if enter_face == "L" else (dx + dw, ent_y)
+            ex_pt = (s_cx, sy + sh) if down else (s_cx, sy)
+            cand1 = [ex_pt, (s_cx, ent_y), ent_pt]
+            ok1 = (_seg_clear(cand1[0], cand1[1], s, d) and _seg_clear(cand1[1], cand1[2], s, d)
+                   and abs(s_cx - ent_pt[0]) > 1.0)
+            # P2 横先 L：源右/左边中点出 → (目标中x, s_cy) 单弯 → 目标顶/底中点入
+            sxp = (sx + sw, s_cy) if d_cx >= s_cx else (sx, s_cy)
+            ent2 = (d_cx, dy) if down else (d_cx, dy + dh)
+            cand2 = [sxp, (d_cx, s_cy), ent2]
+            ok2 = (_seg_clear(cand2[0], cand2[1], s, d) and _seg_clear(cand2[1], cand2[2], s, d)
+                   and abs(s_cy - ent2[1]) > 1.0)
+            if ok1:
+                pts = cand1
+                used.append(ent_y)
+            elif ok2:
+                pts = cand2
             else:
-                gy = dy + dh + 2.0
-                enter = (dx + dw / 2, dy + dh)
-            pts = [(sx + sw, ey), (x_bus, ey), (x_bus, gy),
-                   (dx + dw / 2, gy), enter]
+                # P3 圆角走廊：竖段对齐列间隙虚线中心，水平槽取上下行框外沿中点，末段颈长≥4.5
+                gi = cs if cs < nP - 1 else cs - 1
+                k = gap_bus_count.get(gi, 0)
+                gap_bus_count[gi] = k + 1
+                x_bus = gap_mid[gi] + (k - 0.5) * 3.5
+                if down:
+                    gy = dy - 4.5
+                    enter = (d_cx, dy)
+                else:
+                    gy = dy + dh + 4.5
+                    enter = (d_cx, dy + dh)
+                pts = [(sx + sw, s_cy), (x_bus, s_cy), (x_bus, gy), (d_cx, gy), enter]
             add_edge(pts, kind, lab, eid)
 
     # 边标签：骑最长水平段，避节点框与已放标签
