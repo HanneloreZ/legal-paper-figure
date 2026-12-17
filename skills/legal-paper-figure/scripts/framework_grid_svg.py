@@ -1320,6 +1320,7 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
         return None
 
     posmap = {}
+    coord_only = {}
     for index, (cid, clabel, items) in enumerate(cells):
         toks = re.split(r"[·/／、，,]", str(clabel))
         xv = yv = None
@@ -1337,6 +1338,8 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
             posmap[cid] = (col, row)
         else:
             posmap[cid] = (index % 2, index // 2)
+        # 纯坐标复述标题（如“高·实质”）：坐标轴已表达 → 格内省略，避免冗余编码
+        coord_only[cid] = bool(xv and yv)
 
     X0 = MARGIN_X
     plot_x0 = X0 + LEFT_BAND
@@ -1351,10 +1354,13 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     blocks = {}
     need_h = 0.0
     for index, (cid, clabel, items) in enumerate(cells):
-        head = wrap_text_mm(clabel, max(6.0, cell_w - 2 * Q_PAD), Q_HEAD_PT, meas)
+        if coord_only.get(cid) or not str(clabel).strip():
+            head = []          # 纯坐标复述/空标题 → 省略，坐标轴已表达
+        else:
+            head = wrap_text_mm(clabel, max(6.0, cell_w - 2 * Q_PAD), Q_HEAD_PT, meas)
         item_lines = [wrap_text_mm("· " + it, max(10.0, cell_w - 2 * Q_PAD), Q_MAIN_PT, meas)
                       for it in items]
-        hh = max(1, len(head)) * head_pt_h
+        hh = max(1, len(head)) * head_pt_h if head else 0.0
         ih = sum(max(1, len(l)) for l in item_lines) * item_pt_h + len(items) * 1.4
         blocks[cid] = (head, item_lines, hh, ih)
         need_h = max(need_h, hh + ih + 6.0)
@@ -1399,10 +1405,14 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
         block_w = min(max_w, cell_w - 2 * Q_PAD)
         itx = bx + max(Q_PAD, (cell_w - block_w) / 2.0)
         itha = "left"
-        ax.text(tx, head_top, "\n".join(head), ha=ha, va="top",
-                fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
-                linespacing=1.15)
-        yy = head_top + hh + 1.0
+        if head:
+            ax.text(tx, head_top, "\n".join(head), ha=ha, va="top",
+                    fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
+                    linespacing=1.15)
+            yy = head_top + hh + 1.0
+        else:
+            # 无标题（纯坐标复述已省略）→ 条目块在框内垂直居中
+            yy = by + (row_h - ih) / 2.0
         for lines in item_lines:
             ax.text(itx, yy, "\n".join(lines), ha=itha, va="top",
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
