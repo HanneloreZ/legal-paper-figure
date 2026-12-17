@@ -803,22 +803,30 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     for (s, d, lab, kind) in back_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         sd = node_sec[d]
-        # 间隙槽：优先取目标分区“下方”的带间空白（无节点），从底边入，绝不沿目标行中线横穿
+        # 是否该行最右节点：存在右侧遮挡框则必须走间隙槽从底边入，绝不沿行中线横穿
+        right_blocker = any(pos[n][0] > dx + dw and node_sec[n] == sd
+                            for n in pos if n != d)
         if sd + 1 < nsec:
-            lane_y = (band_bottom[sd] + band_top[sd + 1]) / 2.0
+            lane_y = band_bottom[sd] + 0.35 * (band_top[sd + 1] - band_bottom[sd])
         elif sd - 1 >= 0:
-            lane_y = (band_top[sd] + band_bottom[sd - 1]) / 2.0
+            lane_y = band_top[sd] - 0.35 * (band_top[sd] - band_bottom[sd - 1])
         else:
             lane_y = band_top[sd] - 2.0
         outs = [exit_x[(d, o)] for o in out_fwd.get(d, []) if (d, o) in exit_x]
-        enter_x = dx + dw * 0.68
-        if any(abs(enter_x - ox) < 6.0 for ox in outs):
-            enter_x = dx + dw * 0.34
+        enter_x = dx + dw - 5.5
+        tries = [dx + dw - 5.5, dx + 5.5, dx + dw * 0.34, dx + dw * 0.68]
+        for cand in tries:
+            if all(abs(cand - ox) >= 6.0 for ox in outs):
+                enter_x = cand
+                break
         enter_x = min(max(enter_x, dx + 5.0), dx + dw - 5.0)
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
         sp = (sx + sw, sy + sh / 2)
-        pts = [sp, (rx, sp[1]), (rx, lane_y), (enter_x, lane_y), (enter_x, dy + dh)]
+        if right_blocker:
+            pts = [sp, (rx, sy + sh / 2), (rx, lane_y), (enter_x, lane_y), (enter_x, dy + dh)]
+        else:
+            pts = [sp, (rx, sy + sh / 2), (rx, dy + dh / 2), (dx + dw, dy + dh / 2)]
         add_edge(pts, kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
     for (s, d, lab, kind) in same_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
@@ -936,8 +944,8 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
             if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
-                need = meas.width_mm(lab, SW_EDGE_PT) + 9.0
-                gap_need[cs] = max(gap_need[cs], min(need, 20.0))
+                need = meas.width_mm(lab, SW_EDGE_PT) + 4.5
+                gap_need[cs] = max(gap_need[cs], min(need, 18.0))
     col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
@@ -1199,15 +1207,17 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
             is_short = best[0] <= 16.0
             dx_dir = pts[-1][0] - pts[0][0]
             shift = ((1.2 if dx_dir < 0 else -1.2) if dx_dir != 0 else 0.0) if is_short else 0.0
+            # 悬浮到箭杆正上方（不骑线），y=箭杆-1.5，标签底部对齐该线 → 完全遮不到直杆
+            ly = y - 1.5
             for q in (0.5, 0.3, 0.7, 0.2, 0.8):
                 lx = x0 + (x1 - x0) * q + shift
-                box = (lx - lw / 2, y - lh / 2, lw, lh)
+                box = (lx - lw / 2, ly - lh, lw, lh)
                 if not _label_hit(box):
-                    placed = (lx, y, "center", is_short, box)
+                    placed = (lx, ly, "center-above", is_short, box)
                     break
             if placed is None:
                 lx = x0 + (x1 - x0) * 0.5 + shift
-                placed = (lx, y, "center", is_short, (lx - lw / 2, y - lh / 2, lw, lh))
+                placed = (lx, ly, "center-above", is_short, (lx - lw / 2, ly - lh, lw, lh))
         else:
             seg = pts[len(pts) // 2]
             nxt = pts[min(len(pts) // 2 + 1, len(pts) - 1)]
@@ -1223,7 +1233,9 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 placed = (vx + 2.5, my, "left", False, (vx + 2.5, my - lh / 2, lw, lh))
         lx, ly, ha, is_short, box = placed
         placed_labels.append(box)
-        lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=SW_EDGE_PT,
+        _va = "bottom" if ha == "center-above" else "center"
+        _ha = "center" if ha == "center-above" else ha
+        lt = ax.text(lx, ly, lab, ha=_ha, va=_va, fontsize=SW_EDGE_PT,
                      color="#333333", zorder=6)
         lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
                                            foreground=_bg_color_at(ly))])
