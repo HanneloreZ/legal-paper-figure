@@ -31,3 +31,9 @@ md_*/
 r[0-9]_*/
 z_*/
 .legal_figure_mpl/
+
+.figloop*/
+.figprobe/
+.legal_figure_mpl/
+.*/
+*.err
