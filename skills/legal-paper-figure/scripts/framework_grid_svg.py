@@ -227,7 +227,7 @@ EDGE_STYLE = {
     "flow":      dict(color="#262626", lw=0.9, ls="solid", arrow="-|>"),
     "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
     "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
-    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.6, 1.8)), arrow="-|>"),
+    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 3)), arrow="-|>"),
     "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
     "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
 }
@@ -747,6 +747,14 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         _grps = set((node_sec.get(s, 0), sub_rank.get(s, 0)) for s in _ss)
         _kd = set(k for (s, dd, _l, k) in fwd_edges if dd == d)
         _collapsible[d] = (len(_ss) > 1 and len(_grps) == 1 and len(_kd) == 1)
+    # 可归并汇流且各入边标签完全相同（如 人大+常委会→经济特区法规 都是“制定”）→ 标签只在一条主干上标一次，去重
+    _merge_dups = set()
+    for _d, _ss in in_fwd.items():
+        if _collapsible.get(_d):
+            _labs = [l for (s, dd, l, k) in fwd_edges if dd == _d and l]
+            if len(_labs) > 1 and len(set(_labs)) == 1:
+                _merge_dups.add((_d, _labs[0]))
+    _merge_emitted = set()
     exit_x, enter_x = {}, {}
     for s, ds in out_fwd.items():
         dsu = sorted(set(ds), key=lambda dd: cx_of[dd]); sw = pos[s][2]; cs = cx_of[s]; m = len(dsu)
@@ -829,11 +837,15 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         gap_groups[node_sec[e[0]]].append(e)
     from collections import Counter
     for g, lst in gap_groups.items():
-        # 分组：汇流(同目标多入)按目标归组→各入边等高并列；分叉(同源多出)按源归组→共用一条主干再分。
+        # 分组：可归并(同组同kind，如备案/报备、人大+常委会→决策)按目标归组→等高托举汇流；
+        #      非同组的同目标多入边(不同kind)按 (源→目标) 各自成组→bus 上下错层，杜绝横梁共线焊死。
         tg_in = Counter(e[1] for e in lst)
         groups = defaultdict(list)
         for e in lst:
-            key = (e[1], sub_rank.get(e[1], 0)) if tg_in[e[1]] > 1 else (e[0], sub_rank.get(e[1], 0))
+            if tg_in[e[1]] > 1 and _collapsible.get(e[1]):
+                key = (e[1], sub_rank.get(e[1], 0))
+            else:
+                key = (e[0], e[1])
             groups[key].append(e)
         glist = list(groups.items())
         glist.sort(key=lambda kv: 0 if cx_of[kv[1][0][0]] > cx_of[kv[1][0][1]] else 1)
@@ -848,6 +860,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         ex, tx = exit_x[(s, d)], enter_x[(s, d)]
         eid = "%s>%s" % (s, d)
+        if lab and (d, lab) in _merge_dups:
+            if (d, lab) in _merge_emitted:
+                lab = None
+            else:
+                _merge_emitted.add((d, lab))
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
         if len(out_fwd.get(s, [])) > 1:
             ex = cx_of[s]
