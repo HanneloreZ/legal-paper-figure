@@ -211,14 +211,14 @@ NODE_STYLE = {
 EDGE_STYLE = {
     "authorize": dict(color="#1F1F1F", lw=1.1, ls="solid", arrow="-|>"),
     "flow":      dict(color="#262626", lw=0.85, ls="solid", arrow="-|>"),
-    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
+    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
     "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
     "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2, 1, 2)), arrow="-|>"),
     "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
     "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回反馈",
+KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -759,9 +759,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         ex, tx = exit_x[(s, d)], enter_x[(s, d)]
         eid = "%s>%s" % (s, d)
-        # 单出+单入且两节点同列近似居中：强制中轴垂直直连（修 layered 竖直主箭偏左）
-        if (len(out_fwd.get(s, [])) == 1 and len(in_fwd.get(d, [])) == 1
-                and abs(cx_of[s] - cx_of[d]) < 2.5
+        # 同列近似居中且通路清：强制中轴垂直直连（修 layered 竖箭偏左 + pdpcc→dec 3mm 微Z弯）
+        if (abs(cx_of[s] - cx_of[d]) < 2.5
                 and _clear_descend(cx_of[d], sy + sh, dy, d)):
             add_edge([(cx_of[s], sy + sh), (cx_of[d], dy)], kind, lab, eid=eid)
             return
@@ -803,10 +802,24 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     # 回流 / 同层横向
     for (s, d, lab, kind) in back_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
+        sd = node_sec[d]
+        # 间隙槽：优先取目标分区“下方”的带间空白（无节点），从底边入，绝不沿目标行中线横穿
+        if sd + 1 < nsec:
+            lane_y = (band_bottom[sd] + band_top[sd + 1]) / 2.0
+        elif sd - 1 >= 0:
+            lane_y = (band_top[sd] + band_bottom[sd - 1]) / 2.0
+        else:
+            lane_y = band_top[sd] - 2.0
+        outs = [exit_x[(d, o)] for o in out_fwd.get(d, []) if (d, o) in exit_x]
+        enter_x = dx + dw * 0.68
+        if any(abs(enter_x - ox) < 6.0 for ox in outs):
+            enter_x = dx + dw * 0.34
+        enter_x = min(max(enter_x, dx + 5.0), dx + dw - 5.0)
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
-        sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
-        add_edge([sp, (rx, sp[1]), (rx, tp[1]), tp], kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
+        sp = (sx + sw, sy + sh / 2)
+        pts = [sp, (rx, sp[1]), (rx, lane_y), (enter_x, lane_y), (enter_x, dy + dh)]
+        add_edge(pts, kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
     for (s, d, lab, kind) in same_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         cs_, ds_ = col_idx.get(s), col_idx.get(d)
