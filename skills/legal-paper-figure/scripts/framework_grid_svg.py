@@ -840,12 +840,19 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         # 分组：可归并(同组同kind，如备案/报备、人大+常委会→决策)按目标归组→等高托举汇流；
         #      非同组的同目标多入边(不同kind)按 (源→目标) 各自成组→bus 上下错层，杜绝横梁共线焊死。
         tg_in = Counter(e[1] for e in lst)
+        src_out = Counter(e[0] for e in lst)   # 本间隙内每个源的跨区出边数（分叉度）
         groups = defaultdict(list)
         for e in lst:
-            if tg_in[e[1]] > 1 and _collapsible.get(e[1]):
-                key = (e[1], sub_rank.get(e[1], 0))
+            _s, _d = e[0], e[1]
+            if tg_in[_d] > 1 and _collapsible.get(_d):
+                key = ("join", _d, sub_rank.get(_d, 0))
+            elif src_out[_s] > 1:
+                # 同源多条跨区出边、目标同分区同子行 → 共享一条等高总线，
+                # 从源中心单主干下探再对称左右分叉：消除"属于/超出范围"等分叉的高低差
+                # （避免被误读成先后），并杜绝单条长横线横穿邻列造成的交叠。
+                key = ("fork", _s, node_sec[_d], sub_rank.get(_d, 0))
             else:
-                key = (e[0], e[1])
+                key = ("solo", _s, _d)
             groups[key].append(e)
         glist = list(groups.items())
         glist.sort(key=lambda kv: 0 if cx_of[kv[1][0][0]] > cx_of[kv[1][0][1]] else 1)
