@@ -869,9 +869,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 _bus = bus_y_of.get((s, d))
                 if _bus is None:
                     _bus = (sy + sh + dy) / 2.0
-                # 标签锚在汇流横梁所在的分区间隙白走廊里（略高于横梁），避开目标泳道顶边框，且与同排侧挂标签同基线
-                _cy = max(sy + sh + 1.0, min(_bus + 0.5, dy - 5.0))
-                _trunk_lp = [(cx_of[d], _cy - 1.5), (cx_of[d], _cy + 1.5)]
+                # 标签嵌在汇流横梁右侧半段正中（trunk→最右源 的水平横梁），白垫打断横线，与 创设/备案 同款，
+                # 既不骑拐角、不压泳道顶边框、也不遮中心竖干。
+                _rs = max([cx_of[s2] for s2 in in_fwd.get(d, []) if s2 in cx_of] + [cx_of[d]])
+                _ax0, _ax1 = (cx_of[d], _rs) if _rs > cx_of[d] + 6 else (cx_of[d] - 6, cx_of[d])
+                _trunk_lp = [(_ax0, _bus), (_ax1, _bus)]
         else:
             _trunk_lp = None
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
@@ -1014,11 +1016,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
-            _seg = ax.plot([x, x + 7.0], [ly, ly], color=est["color"], linewidth=est["lw"],
-                           linestyle=est["ls"], zorder=6)[0]
-            _seg.set_solid_capstyle("butt")
-            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 8.0, ly),
-                        arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
+            _leg = FancyArrowPatch(posA=(x, ly), posB=(x + _marker, ly),
+                                   arrowstyle=est["arrow"], mutation_scale=8,
+                                   linewidth=est["lw"], color=est["color"], linestyle=est["ls"],
+                                   shrinkA=0, shrinkB=0, zorder=6)
+            ax.add_patch(_leg)
             t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
             x += _marker + _text_gap + tw[k] + gap
