@@ -65,51 +65,61 @@
     {
       "from": "npc",
       "to": "pdpc",
+      "kind": "authorize",
       "label": "授权"
     },
     {
       "from": "sc",
       "to": "pdpcc",
+      "kind": "guide",
       "label": "指导"
     },
     {
       "from": "npc",
       "to": "pdgov",
+      "kind": "authorize",
       "label": "创设"
     },
     {
       "from": "sc",
       "to": "pdgov",
+      "kind": "link",
       "label": "衔接"
     },
     {
       "from": "pdpc",
       "to": "tgsx",
+      "kind": "flow",
       "label": "制定"
     },
     {
       "from": "pdpcc",
       "to": "tgsx",
+      "kind": "flow",
       "label": "制定"
     },
     {
       "from": "pdgov",
       "to": "glcs",
+      "kind": "flow",
       "label": "制定"
     },
     {
       "from": "tgsx",
       "to": "ba",
+      "kind": "file",
       "label": "备案"
     },
     {
       "from": "glcs",
       "to": "ba",
+      "kind": "file",
       "label": "报备"
     },
     {
       "from": "pdpcc",
       "to": "pdpc",
+      "kind": "flow",
       "label": "提请"
     }
   ],

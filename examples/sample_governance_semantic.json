@@ -116,6 +116,12 @@
       "kind": "flow"
     },
     {
+      "from": "pdgov",
+      "to": "glcs",
+      "kind": "flow",
+      "label": "制定"
+    },
+    {
       "from": "dec",
       "to": "tgsx",
       "kind": "flow",

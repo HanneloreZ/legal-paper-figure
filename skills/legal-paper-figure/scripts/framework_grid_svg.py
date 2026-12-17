@@ -223,8 +223,8 @@ NODE_STYLE = {
     "external":  dict(fc="#FFFFFF", ec="#666666", lw=0.8, ls=(0, (3.5, 2.0))),
 }
 EDGE_STYLE = {
-    "authorize": dict(color="#1F1F1F", lw=1.1, ls="solid", arrow="-|>"),
-    "flow":      dict(color="#262626", lw=0.85, ls="solid", arrow="-|>"),
+    "authorize": dict(color="#1F1F1F", lw=1.9, ls="solid", arrow="-|>"),
+    "flow":      dict(color="#262626", lw=0.9, ls="solid", arrow="-|>"),
     "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
     "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
     "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2, 1, 2)), arrow="-|>"),
@@ -232,7 +232,7 @@ EDGE_STYLE = {
     "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
+KIND_CN = {"authorize": "授权/创设", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -291,12 +291,13 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             sr[nid] = min(sr[nid], cap)
         sub_rank.update(sr)
 
-    # 根治同列叠节点造成的"跨层入线穿框"：凡被跨分区前向边指向的节点，强制排到本区第 0 子行
+    # 根治"跳区入线穿框"：仅当被跨过≥2个分区的前向边指向某节点、且该节点不在第0子行时，才下沉到第0子行。
+    # 相邻分区（sd==ss+1）的下行入线由路由(中缝/轨道)绕开即可，不再粗暴打乱本区子行结构（保留决策→是/否的对称分层）。
     node_sec0 = {nid: sec_order.get(nodes[nid][0], 0) for nid in nodes}
     for (s, d, _l, k) in edges:
         if k == "feedback" or s not in nodes or d not in nodes:
             continue
-        if node_sec0.get(d, 0) > node_sec0.get(s, 0) and sub_rank.get(d, 0) > 0:
+        if node_sec0.get(d, 0) >= node_sec0.get(s, 0) + 2 and sub_rank.get(d, 0) > 0:
             sub_rank[d] = 0
     # 归一后重新分组
     for sid, members in sec_members.items():
@@ -829,6 +830,11 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         # 汇流：同目标多条入边 → 并列等高、并到目标顶中心（备案/报备 并列）
         if len(in_fwd.get(d, [])) > 1:
             tx = cx_of[d]
+        # A2：源框水平覆盖目标中心、单入边、垂直通路清 → 按 target.center_x 纯垂直正中入箭（修 指导 偏心）
+        if (len(in_fwd.get(d, [])) <= 1 and sx + 3.0 <= cx_of[d] <= sx + sw - 3.0
+                and _clear_descend(cx_of[d], sy + sh, dy, d)):
+            add_edge([(cx_of[d], sy + sh), (cx_of[d], dy)], kind, lab, eid=eid)
+            return
         # 同列近似居中且通路清：强制中轴垂直直连（修 layered 竖箭偏左 + pdpcc→dec 3mm 微Z弯）
         if (abs(cx_of[s] - cx_of[d]) < 2.5
                 and _clear_descend(cx_of[d], sy + sh, dy, d)):
