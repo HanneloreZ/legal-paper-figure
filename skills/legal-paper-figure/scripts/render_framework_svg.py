@@ -985,7 +985,7 @@ def main():
         # —— 矢量路径仅在用户显式 --renderer d2|graphviz 时启用；auto/grid 走确定性网格引擎 ——
         want_vector = (mode in ("layered", "governance", "swimlane")
                        and getattr(args, "renderer", "auto") in ("d2", "graphviz"))
-        use_grid = (mode in ("layered", "governance", "swimlane")
+        use_grid = (mode in ("layered", "governance", "swimlane", "quadrant")
                     and getattr(args, "renderer", "auto") in ("auto", "grid"))
         if want_vector:
             gv_nodes = nodes
@@ -1099,7 +1099,13 @@ def main():
         if mode == "quadrant":
             # parse() 把 axes 与 cells 放在 phases / placement 位上返回
             axes_spec, quadrant_cells = phases, placement
-            fig, ax, texts, edge_texts = draw_quadrant(plt, axes_spec, quadrant_cells, title)
+            if use_grid:
+                fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_quadrant(
+                    plt, axes_spec, quadrant_cells, title,
+                    print_width_mm=args.print_width_mm, cjk_style=args.cjk_style)
+            else:
+                fig, ax, texts, edge_texts = draw_quadrant(plt, axes_spec, quadrant_cells, title)
+                graph_meta = None
             nodes = {cell_id: ("q", cell_label) for cell_id, cell_label, _ in quadrant_cells}
             edges = []
             sections, phases, placement = {}, {}, {}
@@ -1132,7 +1138,7 @@ def main():
 
             # 框架图不在缩放后硬抬字号（那会制造"字比框大"的重叠）；
             # 仅按比例缩放到目标版宽，文字始终贴框，再如实做几何反馈。
-            if mode in ("layered", "governance", "swimlane"):
+            if mode in ("layered", "governance", "swimlane") or (mode == "quadrant" and graph_meta):
                 layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
             else:
                 layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)
@@ -1156,7 +1162,7 @@ def main():
                 fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             if extra < 1.0:
-                if mode in ("layered", "governance", "swimlane"):
+                if mode in ("layered", "governance", "swimlane") or (mode == "quadrant" and graph_meta):
                     layout_feedback = _graph_layout_feedback(fig, ax, texts, edge_texts, renderer, boxes=(graph_meta or {}).get("box_list"))
                 else:
                     layout_feedback = _quadrant_feedback(fig, ax, texts, edge_texts, renderer)

@@ -1146,3 +1146,114 @@ def _count_crossings(polys):
                    for i in range(len(pa) - 1) for j in range(len(pb) - 1)):
                 crossed += 1
     return crossed
+
+
+def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style="auto"):
+    """四象限矩阵网格引擎：2×2 单元按毫米网格等宽等高排布，十字坐标轴 + 轴端极性与
+    轴标题，零缩字零穿框。cells 为 parse_quadrant 的 [(id,label,items),...]。
+    返回与 draw_graph 兼容的 5 元组 (fig, ax, node_texts, edge_texts, meta)。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle
+
+    meas = _Measurer(cjk_style)
+    W_mm = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    MARGIN_Y = 3.0
+
+    # —— 版芯硬规约（mm/pt），全部取自既有规范，不自由发挥 ——
+    Q_MAIN_PT = 9.0
+    Q_HEAD_PT = 9.5
+    Q_POL_PT = 8.5          # 轴端极性词（高/低、实质审查/形式审查）
+    Q_LABEL_PT = 9.0        # 轴标题（竖排旋转）
+    Q_PAD = 3.0             # 单元内左右安全垫
+    TOP_BAND = 8.0          # 上端放纵轴 high
+    BOT_BAND = 12.0         # 下端放横轴标签 + low/high + 纵轴 low
+    RIGHT_BAND = 9.0
+    CENTER_GAP = 3.0
+    ROW_GAP = 3.0
+    LEFT_BAND = 14.0        # 放纵轴标题 + high 的左余量
+    shades = ("#F4F3EF", "#FFFFFF", "#FFFFFF", "#F4F3EF")
+    cell_pos = {"q1": (0, 0), "q2": (1, 0), "q3": (0, 1), "q4": (1, 1)}
+
+    X0 = MARGIN_X
+    plot_x0 = X0 + LEFT_BAND
+    plot_x1 = W_mm - MARGIN_X - RIGHT_BAND
+    cell_w = max(30.0, (plot_x1 - plot_x0 - CENTER_GAP) / 2.0)
+    plot_x1 = plot_x0 + 2 * cell_w + CENTER_GAP          # 收紧到实际，右侧余量随之确定
+
+    matrix_top = MARGIN_Y + TOP_BAND
+    item_pt_h = Q_MAIN_PT * LINE_FACTOR * 25.4 / 72.0
+    head_pt_h = Q_HEAD_PT * LINE_FACTOR * 25.4 / 72.0
+
+    blocks = {}
+    need_h = 0.0
+    for index, (cid, clabel, items) in enumerate(cells):
+        head = wrap_text_mm(clabel, max(6.0, cell_w - 2 * Q_PAD), Q_HEAD_PT, meas)
+        item_lines = [wrap_text_mm("· " + it, max(10.0, cell_w - 2 * Q_PAD), Q_MAIN_PT, meas)
+                      for it in items]
+        hh = max(1, len(head)) * head_pt_h
+        ih = sum(max(1, len(l)) for l in item_lines) * item_pt_h + len(items) * 1.4
+        blocks[cid] = (head, item_lines, hh)
+        need_h = max(need_h, hh + ih + 6.0)
+    row_h = max(24.0, need_h)                            # 等高两行
+    matrix_bottom = matrix_top + 2 * row_h + ROW_GAP
+    H_mm = matrix_bottom + BOT_BAND + MARGIN_Y
+
+    fig, ax = plt.subplots(figsize=(W_mm / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W_mm), ylim=(H_mm, 0))
+    ax.axis("off")
+
+    cx_axis = plot_x0 + cell_w + CENTER_GAP / 2.0        # 纵轴 x
+    cy_axis = matrix_top + row_h + ROW_GAP / 2.0         # 横轴 y
+
+    # —— 单元矩形（等宽等高，行带交替）——
+    node_texts = []
+    box_list = []
+    for index, (cid, clabel, items) in enumerate(cells):
+        cxi, cyi = cell_pos.get(cid, (index % 2, index // 2))
+        bx = plot_x0 + cxi * (cell_w + CENTER_GAP)
+        by = matrix_top + cyi * (row_h + ROW_GAP)
+        box_list.append((bx, by, cell_w, row_h))
+        ax.add_patch(Rectangle((bx, by), cell_w, row_h,
+                               facecolor=shades[index % 4], edgecolor="#D5D3CC",
+                               linewidth=0.7, zorder=1))
+        head, item_lines, hh = blocks[cid]
+        ax.text(bx + cell_w / 2, by + 2.6, "\n".join(head), ha="center", va="top",
+                fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
+                linespacing=1.15)
+        yy = by + 2.6 + hh + 1.0
+        for lines in item_lines:
+            ax.text(bx + Q_PAD, yy, "\n".join(lines), ha="left", va="top",
+                    fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
+            yy += max(1, len(lines)) * item_pt_h + 1.4
+
+    # —— 十字坐标轴 ——
+    ax.plot([cx_axis, cx_axis], [matrix_top, matrix_bottom], color=INK, lw=1.0, zorder=3)
+    ax.plot([plot_x0, plot_x1], [cy_axis, cy_axis], color=INK, lw=1.0, zorder=3)
+
+    # —— 轴端极性 + 轴标题（均在空白带内，互不压单元）——
+    edge_texts = []
+    ax.text(cx_axis, matrix_top - 1.5, axes["y"]["high"], ha="center", va="bottom",
+            fontsize=Q_POL_PT, color=INK, zorder=5)
+    ax.text(cx_axis, matrix_bottom + 1.5, axes["y"]["low"], ha="center", va="top",
+            fontsize=Q_POL_PT, color=INK, zorder=5)
+    ax.text(plot_x0, matrix_bottom + 1.5, axes["x"]["low"], ha="left", va="top",
+            fontsize=Q_POL_PT, color=INK, zorder=5)
+    ax.text(plot_x1, matrix_bottom + 1.5, axes["x"]["high"], ha="right", va="top",
+            fontsize=Q_POL_PT, color=INK, zorder=5)
+    ax.text(cx_axis, matrix_bottom + 7.5, axes["x"]["label"], ha="center", va="top",
+            fontsize=Q_LABEL_PT, color=INK, zorder=5)
+    ax.text(X0 + 4.0, cy_axis, axes["y"]["label"], ha="center", va="center",
+            fontsize=Q_LABEL_PT, color=INK, rotation=90, zorder=5)
+
+    meta = {
+        "engine": "grid",
+        "canvas_in": [round(W_mm / MM_PER_IN, 2), round(H_mm / MM_PER_IN, 2)],
+        "canvas_mm": [round(W_mm, 1), round(H_mm, 1)],
+        "aspect_ratio": round(W_mm / max(H_mm, 1e-6), 2),
+        "boxes": {cells[i][0]: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)]
+                  for i, v in enumerate(box_list)},
+        "box_list": box_list,
+        "edges_drawn": 0,
+        "edge_crossings": 0,
+    }
+    return fig, ax, node_texts, edge_texts, meta
