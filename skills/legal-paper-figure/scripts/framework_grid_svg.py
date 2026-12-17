@@ -194,6 +194,14 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
         moved = final[-2][-1] + final[-1]
         if meas.width_mm(final[-2][:-1], pt) <= max_w_mm and meas.width_mm(moved, pt) <= max_w_mm:
             final = final[:-2] + [final[-2][:-1], moved]
+    # 消除“单字独占行”（如 核对事实/与/程序）：把该行单字与相邻行合并，优先从上一行借 1 字
+    for i in range(1, len(final)):
+        if len(final[i]) == 1 and len(final[i - 1]) >= 2:
+            cand = final[i - 1][-1] + final[i]
+            if meas.width_mm(cand, pt) <= max_w_mm and meas.width_mm(final[i - 1][:-1], pt) <= max_w_mm:
+                final[i - 1] = final[i - 1][:-1]
+                final[i] = cand
+    final = [ln for ln in final if ln != ""]
     assert "".join(final) == text, f"折行丢失字符: {text!r} -> {final!r}"
     return final
 
@@ -211,14 +219,14 @@ NODE_STYLE = {
 EDGE_STYLE = {
     "authorize": dict(color="#1F1F1F", lw=1.1, ls="solid", arrow="-|>"),
     "flow":      dict(color="#262626", lw=0.85, ls="solid", arrow="-|>"),
-    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
+    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
     "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
     "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2, 1, 2)), arrow="-|>"),
     "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
     "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回反馈",
+KIND_CN = {"authorize": "授权", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -616,19 +624,22 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                 all_verticals.append((x1, min(y1, y2), max(y1, y2), eid))
         if lab:
             if rail_vx is not None:
-                # 回流轨道标签：放竖直轨道右侧（避开横向连接段压节点）
+                # Gemini R3-A：回流轨道标签改“单列竖排”，水平中心严格对齐轨道竖线，
+                # 只用白描边打断回流虚线本身，绝不骑压泳道右竖边框（旧横排 4 字的白垫
+                # 会咬断“立法形式”泳道右边框），且竖排宽度≈单字宽，天然不会越出右画布触发
+                # render 端 beyond_canvas 回缩。竖直块中心取回流段中点，越界则夹回画布。
                 my = (pts[0][1] + pts[-1][1]) / 2.0
-                lw = meas.width_mm(lab, EDGE_PT) + 1.5
-                for off, ha in ((3.0, "left"), (-3.0, "right"), (6.0, "left")):
-                    box = (rail_vx + off if ha == "left" else rail_vx + off - lw,
-                           my - 1.8, lw, 3.6)
-                    if not _box_hit(box, node_boxes_mm, pad=1.5) and not _box_hit(box, placed_labels, pad=1.0):
-                        placed_labels.append(box)
-                        _emit_rail_label(lab, rail_vx + off, my, ha)
-                        break
-                else:
-                    placed_labels.append((rail_vx + 3.0, my - 1.8, lw, 3.6))
-                    _emit_rail_label(lab, rail_vx + 3.0, my, "left")
+                ch_w = max(meas.width_mm(c, EDGE_PT) for c in lab) + 1.6
+                line_h = EDGE_PT * LINE_FACTOR * 25.4 / 72.0
+                blk_h = len(lab) * line_h
+                cyy = max(MARGIN_Y + blk_h / 2.0 + 0.6,
+                          min(my, H_mm - MARGIN_Y - blk_h / 2.0 - 0.6))
+                box = (rail_vx - ch_w / 2.0, cyy - blk_h / 2.0, ch_w, blk_h)
+                placed_labels.append(box)
+                lt = ax.text(rail_vx, cyy, "\n".join(lab), ha="center", va="center",
+                             fontsize=EDGE_PT, color="#333333", zorder=6, linespacing=1.0)
+                lt.set_path_effects([PE.withStroke(linewidth=3.2, foreground="white")])
+                edge_texts.append(lt)
             else:
                 pending_labels.append((lab, pts, eid))
 
@@ -755,11 +766,16 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         ss, sd = node_sec[s], node_sec[d]
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         ex, tx = exit_x[(s, d)], enter_x[(s, d)]
+        eid = "%s>%s" % (s, d)
+        # 同列近似居中且通路清：强制中轴垂直直连（修 layered 竖箭偏左 + pdpcc→dec 3mm 微Z弯）
+        if (abs(cx_of[s] - cx_of[d]) < 2.5
+                and _clear_descend(cx_of[d], sy + sh, dy, d)):
+            add_edge([(cx_of[s], sy + sh), (cx_of[d], dy)], kind, lab, eid=eid)
+            return
         by = bus_y_of.get((s, d))
         if by is None:
             lo, hi = sy + sh + 2.0, dy - 2.0
             by = (lo + hi) / 2 if hi > lo else (sy + sh + dy) / 2
-        eid = "%s>%s" % (s, d)
         _rail = None
         if not _clear_descend(tx, by, dy, d):
             tx = _gutter_x(tx, by, dy, d)
@@ -794,10 +810,28 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     # 回流 / 同层横向
     for (s, d, lab, kind) in back_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
+        sd = node_sec[d]
+        # 是否该行最右节点：存在右侧遮挡框则必须走间隙槽从底边入，绝不沿行中线横穿
+        right_blocker = any(pos[n][0] > dx + dw and node_sec[n] == sd
+                            for n in pos if n != d)
+        if sd + 1 < nsec:
+            lane_y = band_bottom[sd] + 0.35 * (band_top[sd + 1] - band_bottom[sd])
+        elif sd - 1 >= 0:
+            lane_y = band_top[sd] - 0.35 * (band_top[sd] - band_bottom[sd - 1])
+        else:
+            lane_y = band_top[sd] - 2.0
+        outs = [exit_x[(d, o)] for o in out_fwd.get(d, []) if (d, o) in exit_x]
+        right_anchor = (max(outs) + 6.0) if outs else (dx + dw * 0.72)
+        enter_x = min(max(right_anchor, dx + dw - 7.0), dx + dw - 4.5)
+        enter_x = min(max(enter_x, dx + 5.0), dx + dw - 4.0)
         rx = BAND_X1 + 3.5 + rail_idx * 2.2
         rail_idx += 1
-        sp = (sx + sw, sy + sh / 2); tp = (dx + dw, dy + dh / 2)
-        add_edge([sp, (rx, sp[1]), (rx, tp[1]), tp], kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
+        sp = (sx + sw, sy + sh / 2)
+        if right_blocker:
+            pts = [sp, (rx, sy + sh / 2), (rx, lane_y), (enter_x, lane_y), (enter_x, dy + dh)]
+        else:
+            pts = [sp, (rx, sy + sh / 2), (rx, dy + dh / 2), (dx + dw, dy + dh / 2)]
+        add_edge(pts, kind, lab, eid="%s>%s" % (s, d), rail_vx=rx)
     for (s, d, lab, kind) in same_edges:
         sx, sy, sw, sh = pos[s]; dx, dy, dw, dh = pos[d]
         cs_, ds_ = col_idx.get(s), col_idx.get(d)
@@ -836,17 +870,28 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         import collections
         items = [k for k in ("authorize", "flow", "guide", "feedback", "link", "file", "supervise")
                  if k in kinds_used]
-        total_w = sum(len(KIND_CN.get(k, k)) * MAIN_PT * 1.0 + 14 for k in items)
+        # v0.9.5 图例紧凑居中：按真实毫米字宽排布（旧估算 len*MAIN_PT 把"磅"当
+        # "毫米每字"，高估≈2.8× → 末项"报备/备案"被顶出右边界裁没，且越界文字
+        # 触发 render 端 beyond_canvas 把整图回缩到 ~117mm/6.11pt）。
+        _marker = 11.0      # 线段(0→9) + 箭头(→11) 占用宽
+        _text_gap = 2.0     # 箭头尾到文字起点的间隙
+        tw = {k: meas.width_mm(KIND_CN.get(k, k), EDGE_PT) for k in items}
+        n_it = len(items)
+        block_w = sum(_marker + _text_gap + tw[k] for k in items)
+        avail = W_mm - 2 * MARGIN_X
+        gap = (avail - block_w) / max(n_it - 1, 1)
+        gap = max(2.5, min(gap, 9.0))
+        total_w = block_w + gap * max(n_it - 1, 0)
         x = max(MARGIN_X, (W_mm - total_w) / 2)
         for k in items:
             est = EDGE_STYLE[k]
             ax.plot([x, x + 9], [ly, ly], color=est["color"], linewidth=est["lw"],
                     linestyle=est["ls"], zorder=6)
-            ax.annotate("", xy=(x + 11, ly), xytext=(x + 9, ly),
+            ax.annotate("", xy=(x + _marker, ly), xytext=(x + 9, ly),
                         arrowprops=dict(arrowstyle=est["arrow"], color=est["color"], lw=est["lw"]))
-            t = ax.text(x + 13, ly, KIND_CN.get(k, k), ha="left", va="center",
+            t = ax.text(x + _marker + _text_gap, ly, KIND_CN.get(k, k), ha="left", va="center",
                         fontsize=EDGE_PT, color="#333333", zorder=6)
-            x += 14 + len(KIND_CN.get(k, k)) * MAIN_PT * 1.0
+            x += _marker + _text_gap + tw[k] + gap
         # 图例文字不纳入 node_texts/edge_texts 的重叠检测主集，但已绘制
 
     meta = {
@@ -902,9 +947,9 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         if s in col_idx and d in col_idx and lab:
             cs, rs = col_idx[s]
             cd, rd = col_idx[d]
-            if rs == rd and cd == cs + 1 and 0 <= cs < len(gap_need):
-                need = meas.width_mm(lab, SW_EDGE_PT) + 6.0
-                gap_need[cs] = max(gap_need[cs], min(need, 18.0))
+            if cd == cs + 1 and 0 <= cs < len(gap_need):   # 任何相邻列带标签边都撑开该列间隙
+                need = meas.width_mm(lab, SW_EDGE_PT) + 8.0
+                gap_need[cs] = max(gap_need[cs], min(need, 26.0))
     col_gaps = [max(SW_COL_GAP, w) for w in gap_need]
 
     has_back = any(kind == "feedback" or col_idx[s][0] > col_idx[d][0]
@@ -1007,9 +1052,13 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 fontweight="bold", zorder=4, linespacing=1.15)
 
     # 角色行带（交替底色）+ 左列角色栏 + 外框
+    # 单一事实来源：登记每条行带的 (y0, y1, 实际底色)，供边标签描边按中心查表，杜绝奇偶反色光晕。
+    row_bands = []
     for r in range(nR):
+        band_fc = "#F8F7F4" if r % 2 == 0 else "#FFFFFF"
+        row_bands.append((rows_y0[r], rows_y0[r] + row_h[r], band_fc))
         ax.add_patch(Rectangle((X0, rows_y0[r]), X1 - X0, row_h[r],
-                               facecolor="#F8F7F4" if r % 2 == 0 else "#FFFFFF",
+                               facecolor=band_fc,
                                edgecolor="none", zorder=0))
         ax.add_patch(Rectangle((X0, rows_y0[r]), CONTENT_X0 - X0, row_h[r],
                                facecolor="#EFEEE9", edgecolor="none", zorder=0.5))
@@ -1046,11 +1095,11 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
 
     # —— 正交走廊连线 ——
     def _bg_color_at(y):
-        if header_y0 <= y <= header_y0 + SW_HEADER_H:
+        if min(header_y0, header_y0 + SW_HEADER_H) <= y <= max(header_y0, header_y0 + SW_HEADER_H):
             return "#EFEEE9"
-        for r in range(nR):
-            if rows_y0[r] <= y <= rows_y0[r] + row_h[r]:
-                return "#F8F7F4" if r % 2 == 0 else "#FFFFFF"
+        for by0, by1, bfc in row_bands:
+            if min(by0, by1) <= y <= max(by0, by1):
+                return bfc
         return "white"
 
     edge_polys = []
@@ -1164,17 +1213,19 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         if best and best[0] >= 6.0:
             _L, x0, x1, y = best
             is_short = best[0] <= 16.0
-            dx_dir = pts[-1][0] - pts[0][0]
-            shift = ((1.2 if dx_dir < 0 else -1.2) if dx_dir != 0 else 0.0) if is_short else 0.0
+            # 悬浮到箭杆正上方后，取消向箭尾的水平偏移，居中于箭杆，避免首字啃左框
+            shift = 0.0
+            # 悬浮到箭杆正上方（y=箭杆-1.5，va=bottom），标签底部贴该线 → 不遮箭杆、不啃相邻框
+            ly = y - 1.5
             for q in (0.5, 0.3, 0.7, 0.2, 0.8):
                 lx = x0 + (x1 - x0) * q + shift
-                box = (lx - lw / 2, y - lh / 2, lw, lh)
+                box = (lx - lw / 2, ly - lh, lw, lh)
                 if not _label_hit(box):
-                    placed = (lx, y, "center", is_short, box)
+                    placed = (lx, ly, "center-above", is_short, box)
                     break
             if placed is None:
                 lx = x0 + (x1 - x0) * 0.5 + shift
-                placed = (lx, y, "center", is_short, (lx - lw / 2, y - lh / 2, lw, lh))
+                placed = (lx, ly, "center-above", is_short, (lx - lw / 2, ly - lh, lw, lh))
         else:
             seg = pts[len(pts) // 2]
             nxt = pts[min(len(pts) // 2 + 1, len(pts) - 1)]
@@ -1190,10 +1241,11 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                 placed = (vx + 2.5, my, "left", False, (vx + 2.5, my - lh / 2, lw, lh))
         lx, ly, ha, is_short, box = placed
         placed_labels.append(box)
-        lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=SW_EDGE_PT,
+        _va = "bottom" if ha == "center-above" else "center"
+        _ha = "center" if ha == "center-above" else ha
+        lt = ax.text(lx, ly, lab, ha=_ha, va=_va, fontsize=SW_EDGE_PT,
                      color="#333333", zorder=6)
-        lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
-                                           foreground=_bg_color_at(ly))])
+        # swimlane 标签一律免描边（线细、且悬浮/侧置都不压字，描边反造成撑宽咬框与行带反色光晕）
         edge_texts.append(lt)
 
     meta = {
@@ -1253,6 +1305,7 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     CENTER_GAP = 3.0
     ROW_GAP = 3.0
     LEFT_BAND = 20.0        # 放纵轴标题（正立竖排）+ high/low 极性词的左余量
+    HEAD_TOP = 3.0          # Gemini R3-B：同行标题顶锚定统一基线（距框顶 mm）
     shades = ("#F4F3EF", "#FFFFFF", "#FFFFFF", "#F4F3EF")
 
     # —— 按 cell 标签里的极性词解析真实列/行（修复轴极性左右镜像致命错）——
@@ -1329,21 +1382,29 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
                                facecolor=shades[index % 4], edgecolor="#D5D3CC",
                                linewidth=0.7, zorder=1))
         head, item_lines, hh, ih = blocks[cid]
-        # 内容整体在单元内垂直居中；水平按 cell_align（默认居中）
-        block_h = hh + ih
-        start_y = by + (row_h - block_h) / 2.0
+        # Gemini R3-B：同行标题顶锚定到统一基线（距各自框顶 HEAD_TOP），
+        # 使 低·实质 与 高·实质 严格水平对齐；条目块整体水平居中、块内左对齐，
+        # 既杜绝逐行居中的圆点锯齿，又消除贴左边框造成的右半大片空白。
+        head_top = by + HEAD_TOP
         tx = bx + cell_w / 2.0
         ha = "center" if cell_align == "center" else ("left" if cell_align == "left" else "right")
         if cell_align == "left":
             tx = bx + Q_PAD
         elif cell_align == "right":
             tx = bx + cell_w - Q_PAD
-        ax.text(tx, start_y, "\n".join(head), ha=ha, va="top",
+        max_w = 0.0
+        for lines in item_lines:
+            for ln in lines:
+                max_w = max(max_w, meas.width_mm(ln, Q_MAIN_PT))
+        block_w = min(max_w, cell_w - 2 * Q_PAD)
+        itx = bx + max(Q_PAD, (cell_w - block_w) / 2.0)
+        itha = "left"
+        ax.text(tx, head_top, "\n".join(head), ha=ha, va="top",
                 fontsize=Q_HEAD_PT, color=INK, fontweight="bold", zorder=4,
                 linespacing=1.15)
-        yy = start_y + hh + 1.0
+        yy = head_top + hh + 1.0
         for lines in item_lines:
-            ax.text(tx, yy, "\n".join(lines), ha=ha, va="top",
+            ax.text(itx, yy, "\n".join(lines), ha=itha, va="top",
                     fontsize=Q_MAIN_PT, color=INK, zorder=4, linespacing=1.15)
             yy += max(1, len(lines)) * item_pt_h + 1.4
 
@@ -1368,11 +1429,11 @@ def draw_grid_quadrant(plt, axes, cells, title, print_width_mm=150.0, cjk_style=
     ax.text(X0 + 12.0, matrix_bottom - row_h * 0.5, _stack(axes["y"]["low"]), ha="center", va="center",
             fontsize=Q_POL_PT, color=INK, zorder=5, linespacing=1.05)
     # x 轴：低/高 落在底轴左右端，轴标题居中下方
-    ax.text(plot_x0, matrix_bottom + 1.5, axes["x"]["low"], ha="left", va="top",
+    ax.text(plot_x0, matrix_bottom + 2.8, axes["x"]["low"], ha="left", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(plot_x1, matrix_bottom + 1.5, axes["x"]["high"], ha="right", va="top",
+    ax.text(plot_x1, matrix_bottom + 2.8, axes["x"]["high"], ha="right", va="top",
             fontsize=Q_POL_PT, color=INK, zorder=5)
-    ax.text(cx_axis, matrix_bottom + 1.5, axes["x"]["label"], ha="center", va="top",
+    ax.text(cx_axis, matrix_bottom + 2.8, axes["x"]["label"], ha="center", va="top",
             fontsize=Q_LABEL_PT, color=INK, zorder=5)
 
     meta = {

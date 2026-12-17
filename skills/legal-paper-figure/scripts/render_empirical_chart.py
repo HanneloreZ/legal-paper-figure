@@ -808,11 +808,16 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
     ax.plot([0, ncols], [nrows - 1, nrows - 1], color="#8C8C8C", linewidth=0.45, clip_on=False, zorder=2)  # 合计行上细线
     ax.plot([0, ncols], [nrows, nrows], color="#1F1F1F", linewidth=1.25, clip_on=False, zorder=2)  # 底线
     headers = [hdr0] + [str(g) for g in groups] + ["合计"]
+    from matplotlib import patheffects as _PEm
+    def _fakebold(t):
+        # 宋体等 CJK 无独立粗体字面时，fontweight=bold 不生效→用同色描边加厚，与粗体数字对齐字重
+        t.set_path_effects([_PEm.withStroke(linewidth=0.5, foreground=t.get_color() or "#1f1f1f")])
+        return t
     for col, text in enumerate(headers):
         if col == 0:
-            ax.text(edges[0] + pad, 0.5, text, ha="left", va="center", fontsize=9, fontweight="bold")
+            _fakebold(ax.text(edges[0] + pad, 0.5, text, ha="left", va="center", fontsize=9, fontweight="bold"))
         else:
-            ax.text(edges[col + 1] - pad, 0.5, text, ha="right", va="center", fontsize=9, fontweight="bold")
+            _fakebold(ax.text(edges[col + 1] - pad, 0.5, text, ha="right", va="center", fontsize=9, fontweight="bold"))
     for row, name in enumerate(x_labels, start=1):
         ax.text(edges[0] + pad, row + 0.5, str(name), ha="left", va="center", fontsize=9)
         for col, group in enumerate(groups, start=1):
@@ -821,7 +826,7 @@ def draw_table(ax, args, summary, x_labels, groups, unit):
         ax.text(edges[ncols] - pad, row + 0.5, f"{row_total[name]:,}", ha="right", va="center",
                 fontsize=9, fontweight="bold")
     last = len(x_labels) + 1
-    ax.text(edges[0] + pad, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold")
+    _fakebold(ax.text(edges[0] + pad, last + 0.5, "合计", ha="left", va="center", fontsize=9, fontweight="bold"))
     for col, group in enumerate(groups, start=1):
         ax.text(edges[col + 1] - pad, last + 0.5, f"{col_total[group]:,}", ha="right", va="center",
                 fontsize=9, fontweight="bold")

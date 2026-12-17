@@ -1,0 +1,89 @@
+{
+  "chart_type": "framework_quadrant",
+  "title": "平台审核义务的阶层化配置",
+  "source": "作者绘制",
+  "figure_number": null,
+  "fonts": {
+    "latin": "Times New Roman",
+    "chinese": "Songti SC",
+    "latin_fallback": false,
+    "cjk_style_fell_back": false,
+    "cjk_fallback": false,
+    "chinese_style_name": "Regular"
+  },
+  "cjk_style": "auto",
+  "font_scale": 1.0,
+  "font_scale_applied": 1.0,
+  "font_floor_bumped": 0,
+  "print_size": {
+    "figure_width_mm": 150.0,
+    "target_width_mm": 150.0,
+    "min_font_pt": 8.5,
+    "min_font_pt_at_target": 8.5,
+    "meets_9pt_at_target": false,
+    "note": "当前 150mm 版宽下有效字号仅 8.5pt，低于 9pt 阅读下限。建议缩短节点与关系标签、减少节点数或拆为两图后重渲染。"
+  },
+  "svg_text_mode": "none",
+  "nodes": 10,
+  "edges": 0,
+  "description": "本图以风险强度与审查密度两项标准交叉分类，各格条目按正文论证归入。",
+  "boundaries": [],
+  "relations": [],
+  "text_status": "待人工复核",
+  "text_overrides_applied": [],
+  "layout_engine": "grid",
+  "edges_drawn": 0,
+  "layout_feedback": {
+    "box_overlaps": 0,
+    "text_overflow": 0,
+    "text_overlaps": 0,
+    "clean": true,
+    "advice": [
+      "150mm 版芯下有效字号约 8.5pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+    ],
+    "edge_crossings": 0,
+    "font_note": "150mm 版芯下有效字号约 8.5pt，低于 9pt：框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、减少节点、拆图，或以 --print-width-mm 170/180 通栏。"
+  },
+  "quadrant": {
+    "axes": {
+      "x": "风险强度",
+      "y": "审查密度"
+    },
+    "cells": [
+      {
+        "id": "q1",
+        "label": "高·实质",
+        "items": [
+          "涉个人重大权益",
+          "刑事线索移送",
+          "未成年人保护",
+          "大规模侵权"
+        ]
+      },
+      {
+        "id": "q2",
+        "label": "低·实质",
+        "items": [
+          "争议金额巨大",
+          "涉及公共利益"
+        ]
+      },
+      {
+        "id": "q3",
+        "label": "高·形式",
+        "items": [
+          "批量投诉初筛",
+          "明显违法内容"
+        ]
+      },
+      {
+        "id": "q4",
+        "label": "低·形式",
+        "items": [
+          "一般咨询",
+          "常规通知"
+        ]
+      }
+    ]
+  }
+}

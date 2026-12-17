@@ -1,0 +1,1 @@
+E_FIELDS  非自动模式需要：--title、--x-col、--unit、--y-col 或 --count-rows。想省去这些参数请加 --auto。

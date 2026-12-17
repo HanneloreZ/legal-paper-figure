@@ -1,0 +1,187 @@
+{
+  "n": 527,
+  "input_rows": 18,
+  "cells": [
+    {
+      "x": "全部支持",
+      "group": "2021",
+      "count": 28,
+      "overall_pct": "5.31",
+      "within_x_pct": "12.12"
+    },
+    {
+      "x": "部分支持",
+      "group": "2021",
+      "count": 21,
+      "overall_pct": "3.98",
+      "within_x_pct": "12.57"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2021",
+      "count": 17,
+      "overall_pct": "3.23",
+      "within_x_pct": "13.18"
+    },
+    {
+      "x": "全部支持",
+      "group": "2022",
+      "count": 36,
+      "overall_pct": "6.83",
+      "within_x_pct": "15.58"
+    },
+    {
+      "x": "部分支持",
+      "group": "2022",
+      "count": 25,
+      "overall_pct": "4.74",
+      "within_x_pct": "14.97"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2022",
+      "count": 20,
+      "overall_pct": "3.8",
+      "within_x_pct": "15.5"
+    },
+    {
+      "x": "全部支持",
+      "group": "2023",
+      "count": 41,
+      "overall_pct": "7.78",
+      "within_x_pct": "17.75"
+    },
+    {
+      "x": "部分支持",
+      "group": "2023",
+      "count": 30,
+      "overall_pct": "5.69",
+      "within_x_pct": "17.96"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2023",
+      "count": 22,
+      "overall_pct": "4.17",
+      "within_x_pct": "17.05"
+    },
+    {
+      "x": "全部支持",
+      "group": "2024",
+      "count": 47,
+      "overall_pct": "8.92",
+      "within_x_pct": "20.35"
+    },
+    {
+      "x": "部分支持",
+      "group": "2024",
+      "count": 33,
+      "overall_pct": "6.26",
+      "within_x_pct": "19.76"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2024",
+      "count": 27,
+      "overall_pct": "5.12",
+      "within_x_pct": "20.93"
+    },
+    {
+      "x": "全部支持",
+      "group": "2025",
+      "count": 53,
+      "overall_pct": "10.06",
+      "within_x_pct": "22.94"
+    },
+    {
+      "x": "部分支持",
+      "group": "2025",
+      "count": 38,
+      "overall_pct": "7.21",
+      "within_x_pct": "22.75"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2025",
+      "count": 28,
+      "overall_pct": "5.31",
+      "within_x_pct": "21.71"
+    },
+    {
+      "x": "全部支持",
+      "group": "2026",
+      "count": 26,
+      "overall_pct": "4.93",
+      "within_x_pct": "11.26"
+    },
+    {
+      "x": "部分支持",
+      "group": "2026",
+      "count": 20,
+      "overall_pct": "3.8",
+      "within_x_pct": "11.98"
+    },
+    {
+      "x": "全部驳回",
+      "group": "2026",
+      "count": 15,
+      "overall_pct": "2.85",
+      "within_x_pct": "11.63"
+    }
+  ],
+  "cell_mean": "29.28",
+  "cell_median": "27.5",
+  "cell_min": 15,
+  "cell_max": 53,
+  "x_totals": {
+    "全部支持": 231,
+    "部分支持": 167,
+    "全部驳回": 129
+  },
+  "source": "【待补数据出处】",
+  "period": "【待补样本区间】",
+  "scope": "【待补清洗与纳入规则】",
+  "text_status": "待补来源口径",
+  "description": "按图注所列纳入规则，图中合计频数为527。频数最高的组合为“全部支持”的“2025”，频数为53，占全图有效频数的10.06%。比较各组合时应沿用同一计数单位和分母口径，以图示样本构成为解释范围。各组所覆盖的观察条件应结合来源注和样本说明一并核对。",
+  "unit": "件",
+  "chart_type": "table",
+  "percent_denominator": null,
+  "rounding": "显示值四舍五入至多两位小数",
+  "font_floor_bumped": 0,
+  "text_overrides_applied": [],
+  "title": "2021—2026年样本案件裁判结果分布表",
+  "figure_number": null,
+  "data_file": "sample_empirical_cases.csv",
+  "columns": {
+    "x_col": "裁判结果",
+    "y_col": "频数",
+    "group_col": "年份"
+  },
+  "fonts": {
+    "latin": "Times New Roman",
+    "chinese": "Songti SC",
+    "latin_fallback": false,
+    "cjk_style_fell_back": false,
+    "cjk_fallback": false,
+    "chinese_style_name": "Regular"
+  },
+  "print_size": {
+    "figure_width_mm": 150.0,
+    "target_width_mm": 150.0,
+    "min_font_pt": 9.0,
+    "min_font_pt_at_target": 9.0,
+    "meets_9pt_at_target": true
+  },
+  "theme": "grayscale_print",
+  "cjk_style": "auto",
+  "palette": [
+    "#2B2B2B",
+    "#666666",
+    "#D2D2D2",
+    "#E6E6E6",
+    "#F5F5F5"
+  ],
+  "font_scale": 1.0,
+  "svg_text_mode": "none",
+  "input_measure": "value_column"
+}
