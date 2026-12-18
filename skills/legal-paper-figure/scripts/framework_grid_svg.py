@@ -1644,6 +1644,162 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     return fig, ax, node_texts, edge_texts, meta
 
 
+def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
+    """timeline-statemachine（契约 §1）：程序/阶段沿水平时间轴自左向右演进——顶部阶段带 + 中部阶段卡片
+    + 贯穿时间轴(右端箭头=时间方向)；跨阶段回退/重试(退回补充侦查·上诉·发回重审)以虚线下行 U 弧绘于轴下方。
+    用于刑诉/民诉程序、立法流程等时序状态图，取代被误套成竖向泳道/满宽层的程序演进图。
+    返回与 draw_grid_framework 兼容的 5 元组。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+    from matplotlib.path import Path as MPath
+    import matplotlib.patheffects as PE
+    meas = _Measurer(cjk_style)
+    W = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    sec_ids = list(sections.keys())
+    X0, X1 = MARGIN_X, W - MARGIN_X
+    ncol = max(len(sec_ids), 1)
+    col_w = (X1 - X0) / ncol
+    by_col = {sid: [n for n, v in nodes.items() if v[0] == sid] for sid in sec_ids}
+    orphans = [n for n, v in nodes.items() if v[0] not in sec_ids]
+    if orphans and sec_ids:
+        by_col[sec_ids[-1]] += orphans
+    TITLE_Y, TITLE_H = 1.0, 9.0
+    BOX_TOP = TITLE_Y + TITLE_H + 7.0
+    NODE_W = min(col_w * 0.80, 30.0)
+    NODE_H = 15.0
+    vgap = 6.0
+    pos, col_cx = {}, {}
+    for ci, sid in enumerate(sec_ids):
+        cx = X0 + col_w * (ci + 0.5)
+        col_cx[sid] = cx
+        for r, n in enumerate(by_col.get(sid, [])):
+            pos[n] = (cx - NODE_W / 2.0, BOX_TOP + r * (NODE_H + vgap), NODE_W, NODE_H)
+    max_bottom = max((p[1] + p[3] for p in pos.values()), default=BOX_TOP + NODE_H)
+    max_rankdiff = 1
+    for (s, d, _l, _k) in edges:
+        if s in pos and d in pos:
+            _rs = sec_ids.index(nodes[s][0]) if nodes[s][0] in sec_ids else 0
+            _rd = sec_ids.index(nodes[d][0]) if nodes[d][0] in sec_ids else 0
+            max_rankdiff = max(max_rankdiff, _rs - _rd + 1)
+    arc_base = max_bottom + 12.0
+    H_nat = arc_base + 5.0 * max_rankdiff + 6.0
+    H_mm = max(H_nat, W / 2.15)            # 时间轴天然宽扁, 撑高画布把 aspect 拉回 ≤2.15 门禁内
+    pad = max(0.0, (H_mm - H_nat) / 2.0)
+    pos = {(k): (v[0], v[1] + pad, v[2], v[3]) for k, v in pos.items()}
+    TITLE_Y += pad; BOX_TOP += pad; arc_base += pad; max_bottom += pad
+    fig, ax = plt.subplots(figsize=(W / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W), ylim=(H_mm, 0))
+    ax.axis("off")
+    for ci in range(ncol + 1):
+        gx = X0 + col_w * ci
+        ax.plot([gx, gx], [TITLE_Y, max_bottom + 3.0], color="#D4D2CA", linewidth=0.5, zorder=0)
+    for sid in sec_ids:
+        tl = wrap_text_mm(sections.get(sid, "") or "", col_w - 3.0, TITLE_PT, meas)
+        if tl:
+            ax.text(col_cx[sid], TITLE_Y + TITLE_H / 2.0, "\n".join(tl), ha="center", va="center",
+                    fontsize=TITLE_PT, color="#222222", fontweight="bold", zorder=7, linespacing=1.15)
+    rep_row = {}
+    for sid in sec_ids:
+        ns = by_col.get(sid, [])
+        if ns:
+            rep_row[sid] = pos[ns[0]]
+    axis_y = (rep_row[sec_ids[0]][1] + rep_row[sec_ids[0]][3] / 2.0) if sec_ids and sec_ids[0] in [v[0] for v in nodes.values()] else BOX_TOP + NODE_H / 2.0
+    first = next((rep_row[s] for s in sec_ids if s in rep_row), None)
+    if first:
+        axis_y = first[1] + first[3] / 2.0
+    ax.add_patch(FancyArrowPatch((X0 + 0.5, axis_y), (X1 - 0.5, axis_y), arrowstyle="-|>",
+                                 mutation_scale=11, color="#9A978C", linewidth=1.3, zorder=1))
+    def node_lines(nid, tw):
+        _sec, label, ntype, nmeta = nodes[nid]
+        lines = wrap_text_mm(label, tw, MAIN_PT, meas)
+        if isinstance(nmeta, dict) and nmeta.get("expand") and nmeta.get("lines"):
+            for it in nmeta["lines"]:
+                lines += wrap_text_mm("· " + str(it), tw, MAIN_PT, meas)
+        return lines
+    node_texts = []
+    for nid, (x, y, w, h) in pos.items():
+        _sec, label, ntype, nmeta = nodes[nid]
+        st = dict(NODE_STYLE.get(ntype, NODE_STYLE["process"]))
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.4",
+                                    facecolor=st["fc"], edgecolor=st["ec"], linewidth=st["lw"],
+                                    linestyle=st["ls"], zorder=3.9))
+        node_texts.append(ax.text(x + w / 2.0, y + h / 2.0,
+                                  "\n".join(node_lines(nid, max(10.0, w - 2 * TEXT_PAD_X))),
+                                  ha="center", va="center", fontsize=MAIN_PT, color="#1F1F1F",
+                                  zorder=5, linespacing=1.18))
+    edge_texts, edge_polys, edge_kinds = [], {}, {}
+
+    def rank(nid):
+        _sec = nodes[nid][0]
+        return sec_ids.index(_sec) if _sec in sec_ids else (ncol - 1)
+
+    def _add(pts, kind):
+        est = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND])
+        sh = [pts[0]]
+        for p in pts[1:]:
+            if abs(p[0] - sh[-1][0]) > 1e-4 or abs(p[1] - sh[-1][1]) > 1e-4:
+                sh.append(p)
+        arr = FancyArrowPatch(path=MPath(sh, [MPath.MOVETO] + [MPath.LINETO] * (len(sh) - 1)),
+                              arrowstyle=est["arrow"], mutation_scale=8, linewidth=est["lw"],
+                              color=est["color"], linestyle=est["ls"],
+                              zorder=2.5 + (1.0 if est["ls"] == "solid" else 0.0), shrinkA=0, shrinkB=-0.5)
+        arr.set_path_effects([PE.Normal()])
+        ax.add_patch(arr)
+        key = tuple(tuple(p) for p in sh)
+        edge_polys[key] = sh
+        edge_kinds[key] = kind
+        return sh
+
+    stagger = {}
+    for (s, d, lab, kind) in edges:
+        if s not in pos or d not in pos:
+            continue
+        sx, sy, sw, sh_ = pos[s]
+        dx, dy, dw, dh = pos[d]
+        rs, rd = rank(s), rank(d)
+        same_row = abs((sy + sh_ / 2.0) - (dy + dh / 2.0)) < 0.6
+        if rd > rs and same_row:
+            x0 = sx + sw
+            x1 = dx
+            ym = sy + sh_ / 2.0
+            _add([(x0, ym), (x1, ym)], "feedback" if kind == "feedback" else kind)
+            if lab:
+                edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.3, lab, ha="center", va="bottom",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+        elif rs == rd:
+            x0 = sx + sw / 2.0
+            _add([(x0, sy + sh_), (x0, dy)], kind)
+            if lab:
+                edge_texts.append(ax.text(x0 + 1.3, (sy + sh_ + dy) / 2.0, lab, ha="left", va="center",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+        else:
+            depth = rs - rd - 1
+            ay = arc_base + 5.0 * depth
+            stagger[depth] = ay
+            x0 = sx + sw / 2.0
+            x1 = dx + dw / 2.0
+            k = kind if EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND]).get("ls", "solid") != "solid" else "feedback"
+            _add([(x0, sy + sh_), (x0, ay), (x1, ay), (x1, dy + dh)], k)
+            if lab:
+                edge_texts.append(ax.text((x0 + x1) / 2.0, ay + 1.1, lab, ha="center", va="top",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+    meta = {
+        "engine": "grid",
+        "archetype": "timeline-statemachine",
+        "canvas_in": [round(W / MM_PER_IN, 2), round(H_mm / MM_PER_IN, 2)],
+        "canvas_mm": [round(W, 1), round(H_mm, 1)],
+        "aspect_ratio": round(W / max(H_mm, 1e-6), 2),
+        "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)] for nid, v in pos.items()},
+        "box_list": list(pos.values()),
+        "edges_drawn": len(edge_polys),
+        "edge_crossings": _count_crossings(edge_polys.values()),
+        "dash_solid_crossings": _count_dash_solid(edge_polys, edge_kinds),
+        "dangling_endpoints": _count_dangling(pos, edge_polys),
+    }
+    _overpass_bridges(ax, edge_polys, edge_kinds)
+    return fig, ax, node_texts, edge_texts, meta
+
+
 def _count_dash_solid(polys_map, kinds_map):
     """统计 虚线kind × 实线kind 边对的几何相交数：比总 edge_crossings 更贴近"虚线穿实线"这一视觉杂乱来源。"""
     keys = [k for k in polys_map if len(polys_map[k]) >= 2]
@@ -1671,6 +1827,8 @@ def _count_dash_solid(polys_map, kinds_map):
 
 def _detect_arch(mode, sec_ids, nodes):
     """拓扑原型路由（契约 §1）。返回 swimlane-grid / decision-sieve / tree-matrix / layered-chain。"""
+    if mode == "timeline":
+        return "timeline-statemachine"
     if mode == "swimlane":
         return "swimlane-grid"
     if mode == "quadrant":

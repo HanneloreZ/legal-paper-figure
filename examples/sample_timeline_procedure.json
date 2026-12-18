@@ -1,0 +1,97 @@
+{
+  "layout": "timeline",
+  "title": "刑事诉讼程序演进图（公诉案件）",
+  "source": "据《刑事诉讼法》第一审程序编",
+  "layers": [
+    {
+      "id": "p1",
+      "label": "立案"
+    },
+    {
+      "id": "p2",
+      "label": "侦查"
+    },
+    {
+      "id": "p3",
+      "label": "审查起诉"
+    },
+    {
+      "id": "p4",
+      "label": "审判"
+    },
+    {
+      "id": "p5",
+      "label": "执行"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "a1",
+      "label": "立案",
+      "section": "p1",
+      "type": "process"
+    },
+    {
+      "id": "a2",
+      "label": "侦查",
+      "section": "p2",
+      "type": "process"
+    },
+    {
+      "id": "a3",
+      "label": "审查起诉",
+      "section": "p3",
+      "type": "process"
+    },
+    {
+      "id": "a4",
+      "label": "第一审",
+      "section": "p4",
+      "type": "process"
+    },
+    {
+      "id": "a5",
+      "label": "执行",
+      "section": "p5",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "from": "a1",
+      "to": "a2",
+      "label": "立案后",
+      "kind": "flow"
+    },
+    {
+      "from": "a2",
+      "to": "a3",
+      "label": "移送",
+      "kind": "flow"
+    },
+    {
+      "from": "a3",
+      "to": "a4",
+      "label": "提起公诉",
+      "kind": "flow"
+    },
+    {
+      "from": "a4",
+      "to": "a5",
+      "label": "生效裁判",
+      "kind": "flow"
+    },
+    {
+      "from": "a3",
+      "to": "a2",
+      "label": "退回补充侦查",
+      "kind": "feedback"
+    },
+    {
+      "from": "a4",
+      "to": "a3",
+      "label": "发回重审",
+      "kind": "feedback"
+    }
+  ]
+}

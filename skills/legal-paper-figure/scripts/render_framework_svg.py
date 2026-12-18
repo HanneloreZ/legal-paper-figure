@@ -123,15 +123,15 @@ def identifier(value):
 
 
 def parse(raw):
-    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane", "quadrant"):
-        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance、swimlane 或 quadrant。")
+    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane", "quadrant", "timeline"):
+        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance、swimlane、quadrant 或 timeline。")
     if raw["layout"] == "quadrant":
         axes, cells, title = parse_quadrant(raw)
         source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
         description = label(raw["description"], 160) if "description" in raw else ""
         return "quadrant", {}, {}, [], title, source, description, axes, cells, set()
     mode = raw["layout"]
-    key = "layers" if mode == "layered" else "groups"
+    key = "layers" if mode in ("layered", "timeline") else "groups"
     extra = {"phases"} if mode == "swimlane" else set()
     if raw.keys() - {"layout", "title", key, "nodes", "edges", "source", "description"} - extra:
         raise UserError("E_STRUCTURE", "结构包含未定义的顶层字段。")
@@ -186,7 +186,7 @@ def parse(raw):
     seen = set()
     indexes = {section: index for index, section in enumerate(sections)}
     valid_kinds = set(FS.EDGE_KINDS)
-    for edge in items(raw, "edges", 20, {"from", "to"}, required=mode in {"layered", "swimlane"},
+    for edge in items(raw, "edges", 20, {"from", "to"}, required=mode in {"layered", "swimlane", "timeline"},
                       optional_extra={"label", "kind"}):
         start, end = identifier(edge["from"]), identifier(edge["to"])
         if start not in nodes or end not in nodes or start == end or (start, end) in seen:
@@ -837,7 +837,7 @@ def split_parts(parsed, max_nodes=10):
 def _tuple_to_struct(part, i, total):
     """把拆分出的子结构元组还原成可被 parse 的结构 JSON（layered 用 layers，否则 groups）。"""
     mode, sections, nodes, edges, title, source, description, phases, placement, boundaries = part
-    key = "layers" if mode == "layered" else "groups"
+    key = "layers" if mode in ("layered", "timeline") else "groups"
     out = {"layout": mode, "title": f"{title}（{i}/{total}）", key: [], "nodes": [], "edges": []}
     if source:
         out["source"] = source
@@ -994,7 +994,7 @@ def main():
         # —— 矢量路径仅在用户显式 --renderer d2|graphviz 时启用；auto/grid 走确定性网格引擎 ——
         want_vector = (mode in ("layered", "governance", "swimlane")
                        and getattr(args, "renderer", "auto") in ("d2", "graphviz"))
-        use_grid = (mode in ("layered", "governance", "swimlane", "quadrant")
+        use_grid = (mode in ("layered", "governance", "swimlane", "quadrant", "timeline")
                     and getattr(args, "renderer", "auto") in ("auto", "grid"))
         if want_vector:
             gv_nodes = nodes
@@ -1134,6 +1134,7 @@ def main():
             if use_grid:
                 _arch = FRAMEWORK_GRID._detect_arch(mode, list(sections.keys()), nodes)
                 _fn = (FRAMEWORK_GRID.draw_grid_sieve if _arch == "decision-sieve"
+                       else FRAMEWORK_GRID.draw_grid_timeline if _arch == "timeline-statemachine"
                        else FRAMEWORK_GRID.draw_grid_framework)
                 fig, ax, texts, edge_texts, graph_meta = _fn(
                     plt, mode, sections, nodes, edges, boundaries,
