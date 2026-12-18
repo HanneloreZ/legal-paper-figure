@@ -1780,7 +1780,8 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
             if lab:
                 _show = (lab[:len(lab) // 2] + "\n" + lab[len(lab) // 2:]) if len(lab) >= 4 else lab
                 edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.8, _show, ha="center", va="bottom",
-                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6, linespacing=1.05))
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6, linespacing=1.05,
+                                          bbox=dict(boxstyle="square,pad=0.12", facecolor="white", edgecolor="none")))
         elif rs == rd:
             x0 = sx + sw / 2.0
             _add([(x0, sy + sh_), (x0, dy)], kind)
