@@ -1164,14 +1164,14 @@ def draw_grid_sieve(plt, mode, sections, nodes, edges, boundaries=(), print_widt
         ax.add_patch(FancyBboxPatch((x, ny), w, h,
                                     boxstyle="round,pad=0,rounding_size=" + ("2.6" if term else "1.2"),
                                     facecolor=st["fc"], edgecolor=st["ec"], linewidth=st["lw"],
-                                    linestyle=st["ls"], zorder=3))
+                                    linestyle=st["ls"], zorder=3.9))
         if st.get("double"):
             ax.add_patch(FancyBboxPatch((x + 0.8, ny + 0.8), w - 1.6, h - 1.6,
                                         boxstyle="round,pad=0,rounding_size=1.0",
-                                        facecolor="none", edgecolor="#4A4A4A", linewidth=0.45, zorder=3))
+                                        facecolor="none", edgecolor="#4A4A4A", linewidth=0.45, zorder=3.9))
         node_texts.append(ax.text(x + w / 2, ny + h / 2, "\n".join(node_lines(nid, max(10.0, w - 2 * TEXT_PAD_X))),
                                   ha="center", va="center", fontsize=MAIN_PT, color="#1F1F1F",
-                                  zorder=4, linespacing=1.18))
+                                  zorder=5, linespacing=1.18))
 
     edge_texts, edge_polys, edge_kinds = [], {}, {}
     spine_order = [spine_id[s] for s in sec_ids if spine_id.get(s)]
@@ -1411,10 +1411,10 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
         ax.add_patch(FancyBboxPatch((x, yy), w, h,
                                     boxstyle="round,pad=0,rounding_size=1.2",
                                     facecolor=st["fc"], edgecolor=st["ec"],
-                                    linewidth=st["lw"], zorder=3))
+                                    linewidth=st["lw"], zorder=3.9))
         t = ax.text(x + w / 2, yy + h / 2, "\n".join(node_lines[nid]),
                     ha="center", va="center", fontsize=SW_MAIN_PT,
-                    color="#1F1F1F", zorder=4, linespacing=1.18)
+                    color="#1F1F1F", zorder=5, linespacing=1.18)
         node_texts.append(t)
 
     # —— 正交走廊连线 ——
