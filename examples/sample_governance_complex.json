@@ -83,7 +83,7 @@
     {
       "from": "sc",
       "to": "pdgov",
-      "kind": "link",
+      "kind": "guide",
       "label": "衔接"
     },
     {
@@ -107,13 +107,13 @@
     {
       "from": "tgsx",
       "to": "ba",
-      "kind": "file",
+      "kind": "guide",
       "label": "备案"
     },
     {
       "from": "glcs",
       "to": "ba",
-      "kind": "file",
+      "kind": "guide",
       "label": "报备"
     },
     {

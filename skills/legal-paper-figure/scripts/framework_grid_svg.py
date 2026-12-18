@@ -232,7 +232,7 @@ EDGE_STYLE = {
     "supervise": dict(color="#2E2E2E", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权/创设", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
+KIND_CN = {"authorize": "授权/创设", "flow": "流程/制定", "guide": "指导/备案/衔接", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -559,7 +559,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                     ha="center", va="center", fontsize=TITLE_PT, color="#222222",
                     fontweight="bold", zorder=7, linespacing=1.2)
 
-    # 画节点（zorder=3）+ 文字（zorder=4）
+    # 画节点（zorder=3.9, 压在边线之上）+ 文字（zorder=5）
     node_texts = []
     box_list = []
     for nid, (x, y, w, h) in pos.items():
@@ -571,16 +571,16 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         ax.add_patch(FancyBboxPatch((x, y), w, h,
                                     boxstyle="round,pad=0,rounding_size=1.2",
                                     facecolor=st["fc"], edgecolor=st["ec"],
-                                    linewidth=st["lw"], linestyle=st["ls"], zorder=3))
+                                    linewidth=st["lw"], linestyle=st["ls"], zorder=3.9))
         if st.get("double"):
             inset = 0.8
             ax.add_patch(FancyBboxPatch((x + inset, y + inset), w - 2 * inset, h - 2 * inset,
                                         boxstyle="round,pad=0,rounding_size=1.0",
                                         facecolor="none", edgecolor="#4A4A4A",
-                                        linewidth=0.45, linestyle="solid", zorder=3))
+                                        linewidth=0.45, linestyle="solid", zorder=3.9))
         lines = node_text_lines(nid, max(10.0, w - 2 * TEXT_PAD_X))
         t = ax.text(x + w / 2, y + h / 2, "\n".join(lines), ha="center", va="center",
-                    fontsize=MAIN_PT, color="#1F1F1F", zorder=4, linespacing=1.18)
+                    fontsize=MAIN_PT, color="#1F1F1F", zorder=5, linespacing=1.18)
         node_texts.append(t)
 
     # —— E. 连线路由（修复 3+4：总线严格落间隙、垂直穿越走无碰撞中缝、标签分位错位 + 碰撞避让）——
@@ -709,7 +709,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                               linewidth=est["lw"], color=est["color"],
                               linestyle=est["ls"],
                               zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
-                              shrinkA=0, shrinkB=0)
+                              shrinkA=0, shrinkB=-0.5)
         arr.set_path_effects([PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
@@ -1186,7 +1186,7 @@ def draw_grid_sieve(plt, mode, sections, nodes, edges, boundaries=(), print_widt
         arr = FancyArrowPatch(path=MPath(sh, [MPath.MOVETO] + [MPath.LINETO] * (len(sh) - 1)),
                               arrowstyle=est["arrow"], mutation_scale=8, linewidth=est["lw"],
                               color=est["color"], linestyle=est["ls"],
-                              zorder=2.5 + (1.0 if est["ls"] == "solid" else 0.0), shrinkA=0, shrinkB=0)
+                              zorder=2.5 + (1.0 if est["ls"] == "solid" else 0.0), shrinkA=0, shrinkB=-0.5)
         arr.set_path_effects([PE.Normal()])
         ax.add_patch(arr)
         key = tuple(tuple(p) for p in sh)
@@ -1495,7 +1495,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                               linewidth=est["lw"], color=est["color"],
                               linestyle=est["ls"],
                               zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
-                              shrinkA=0, shrinkB=0)
+                              shrinkA=0, shrinkB=-0.5)
         arr.set_path_effects([PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
