@@ -192,7 +192,9 @@ def parse(raw):
         if start not in nodes or end not in nodes or start == end or (start, end) in seen:
             raise UserError("E_STRUCTURE", "连线须连接两个不同的现有节点，且同方向连线须唯一。")
         if mode == "layered" and indexes[nodes[start][0]] > indexes[nodes[end][0]]:
-            raise UserError("E_STRUCTURE", "分层图不得逆序，请确认是否应采用治理框架图。")
+            kind_check = edge.get("kind", "flow")
+            if kind_check not in ("feedback", "link", "file"):
+                raise UserError("E_STRUCTURE", "分层图不得逆序（非回流关系），请确认是否应采用治理框架图。")
         edge_label = label(edge["label"], 12) if "label" in edge else ""
         kind = edge.get("kind", "flow")
         if kind not in valid_kinds:
