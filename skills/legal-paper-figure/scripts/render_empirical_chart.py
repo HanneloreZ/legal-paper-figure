@@ -76,6 +76,10 @@ def label(value, max_length=30):
     if not isinstance(value, (str, int)) or isinstance(value, bool):
         raise UserError("E_LABEL", "标签须是经脱敏的短文本或整数。")
     value = str(value).strip()
+    # CSSCI 三校一读：含中文的标签，句末半角标点自动归一为全角（? ! ; : 均不会出现在数字内，安全）。
+    if any("\u4e00" <= ch <= "\u9fff" for ch in value):
+        value = (value.replace("?", "？").replace("!", "！")
+                      .replace(";", "；").replace(":", "："))
     if not value or len(value) > max_length or any(
         unicodedata.category(char) in {"Cc", "Cf"} for char in value
     ) or "【已遮盖】" in value:
