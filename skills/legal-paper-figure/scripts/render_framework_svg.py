@@ -1194,6 +1194,19 @@ def main():
                     layout_feedback["advice"].append(
                         f"虚线×实线交叉 {graph_meta['dash_solid_crossings']} 处（虚线多为指导/备案/回流，"
                         "穿实线较显杂乱）：可将该关系改走外侧轨道、改用同向平行连线，或拆图降密度。")
+            if (graph_meta or {}).get("archetype") is not None:
+                layout_feedback["archetype"] = graph_meta["archetype"]
+                if graph_meta["archetype"] == "decision-sieve":
+                    layout_feedback["advice"].append(
+                        "拓扑判定为 decision-sieve(阶梯式要件审查/比例原则/犯罪构成/涵摄)：满宽泳道会造成大量死白、"
+                        "Data-Ink 偏低，宜改用「中轴等宽卡片垂直递进 + 右侧淘汰汇流总线」的漏斗布局"
+                        "(见 references/archetype-contract.md)。")
+            if (graph_meta or {}).get("dangling_endpoints"):
+                layout_feedback["dangling_endpoints"] = graph_meta["dangling_endpoints"]
+                layout_feedback["clean"] = False
+                layout_feedback["advice"].append(
+                    f"检测到 {graph_meta['dangling_endpoints']} 处悬空箭头(终点未落在任何节点框上)：属渲染硬伤，"
+                    "需为终点补目标节点或修正连线，禁止静默产出指向虚空的箭头。")
             if eff is not None and args.min_font_pt > 0 and eff < args.min_font_pt:
                 note = (f"{args.print_width_mm:g}mm 版芯下有效字号约 {eff}pt，低于 {args.min_font_pt:g}pt："
                         "框架图文本多时单栏难兼顾清晰度，建议精简标签、用 items/expand 折叠子条目、"

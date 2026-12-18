@@ -1054,6 +1054,8 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         "edges_drawn": edges_drawn,
         "edge_crossings": _count_crossings(edge_polys.values()),
         "dash_solid_crossings": _count_dash_solid(edge_polys, edge_kinds),
+        "archetype": _detect_arch(mode, sec_ids, nodes),
+        "dangling_endpoints": _count_dangling(pos, edge_polys),
     }
     if os.environ.get("GRID_DEBUG"):
         import sys as _s
@@ -1507,6 +1509,36 @@ def _count_dash_solid(polys_map, kinds_map):
             if any(hit(pa[i], pa[i + 1], pb[j], pb[j + 1])
                    for i in range(len(pa) - 1) for j in range(len(pb) - 1)):
                 n += 1
+    return n
+
+
+def _detect_arch(mode, sec_ids, nodes):
+    """拓扑原型路由（契约 §1）。返回 swimlane-grid / decision-sieve / tree-matrix / layered-chain。"""
+    if mode == "swimlane":
+        return "swimlane-grid"
+    if mode == "quadrant":
+        return "tree-matrix"
+    npl = [sum(1 for v in nodes.values() if v[0] == s) for s in sec_ids]
+    avg = len(nodes) / max(len(sec_ids), 1)
+    ndec = sum(1 for v in nodes.values() if v[2] == "decision")
+    if ndec >= 1 and avg <= 1.8 and npl and max(npl) <= 2:
+        return "decision-sieve"          # 链式筛选(比例原则/犯罪构成/涵摄) → 漏斗，勿用满宽泳道
+    if npl and max(npl) >= 2:
+        return "swimlane-grid"
+    return "layered-chain"
+
+
+def _count_dangling(pos, polys_map):
+    """契约 §4-2：边终点未吸附任何节点框 = 幽灵/悬空箭头。"""
+    tol = 2.5
+    n = 0
+    for pts in polys_map.values():
+        if len(pts) < 2:
+            continue
+        px, py = pts[-1]
+        if not any(v[0] - tol <= px <= v[0] + v[2] + tol and v[1] - tol <= py <= v[1] + v[3] + tol
+                   for v in pos.values()):
+            n += 1
     return n
 
 
