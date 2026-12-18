@@ -232,7 +232,7 @@ EDGE_STYLE = {
     "supervise": dict(color="#2E2E2E", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权/创设", "flow": "提请/制定", "guide": "指导/备案/衔接", "feedback": "退回补正",
+KIND_CN = {"authorize": "立法授权", "flow": "提请/制定", "guide": "备案·先行先试", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -398,7 +398,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         title_lines = wrap_text_mm(sections[sid] or "", TITLE_COL_W - 4.0, TITLE_PT, meas) \
             if sections.get(sid) else [""]
         title_h = len(title_lines) * TITLE_PT * LINE_FACTOR * 25.4 / 72.0 + 6.0
-        band_h = max(band_content_h + 2 * BAND_PAD_Y, title_h)
+        band_h = max(band_content_h + 2 * BAND_PAD_Y, title_h, 22.0)
         band_layout[sid] = (band_h, band_content_h, row_spec, title_lines)
 
     # 分区数 = sec_ids 顺序
@@ -502,7 +502,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     gap_h = {}
     for g in range(max(nsec - 1, 0)):
         n = len(gap_buses[g])
-        gap_h[g] = max(9.5, 5.0 + 4.8 * n)
+        # 家族契约: 该层间若无跨层横向总线(双轨纯垂直对齐)→近无缝紧贴(像 sieve_v4);
+        # 有总线→保留所需竖直空间, 不回退 semantic/clean 等需折线避让的样例
+        gap_h[g] = 1.6 if n == 0 else max(9.5, 5.0 + 4.8 * n)
 
     # —— 第二遍：按动态间隙纵向堆叠，落全局坐标，记录各带上下沿 ——
     cursor_y = MARGIN_Y

@@ -1,30 +1,112 @@
 {
   "layout": "governance",
-  "title": "浦东新区法规立法权运行框架",
-  "source": "据《全国人大常委会关于授权上海市人民代表大会及其常务委员会制定浦东新区法规的决定》(2021)",
-  "description": "浦东新区法规的授权来源、受权主体、规范形式与备案监督关系。",
+  "title": "浦东引领区立法保障「双轨」框架",
+  "source": "据《引领区意见》及全国人大常委会2021授权决定、《立法法》第84条",
+  "description": "浦东新区法规与浦东新区管理措施两大法治保障利器的授权来源、制定主体、规范形式与备案监督。",
   "groups": [
-    {"id": "auth", "label": "授权与提请"},
-    {"id": "exercise", "label": "受权立法与行政"},
-    {"id": "forms", "label": "规范形式"},
-    {"id": "oversight", "label": "备案监督"}
+    {
+      "id": "g1",
+      "label": "中央授权"
+    },
+    {
+      "id": "g2",
+      "label": "受权主体"
+    },
+    {
+      "id": "g3",
+      "label": "规范形式"
+    },
+    {
+      "id": "g4",
+      "label": "备案监督"
+    }
   ],
   "nodes": [
-    {"id": "sc", "label": "国务院", "section": "auth", "type": "actor"},
-    {"id": "npc", "label": "全国人大常委会", "section": "auth", "type": "actor"},
-    {"id": "shpc", "label": "上海市人大及其常委会", "section": "exercise", "type": "actor"},
-    {"id": "pdgov", "label": "浦东新区人民政府", "section": "exercise", "type": "actor"},
-    {"id": "pdreg", "label": "浦东新区法规（变通规定）", "section": "forms", "type": "norm"},
-    {"id": "pdnorm", "label": "规范性文件（管理措施）", "section": "forms", "type": "norm"},
-    {"id": "filing", "label": "全国人大常委会·国务院备案审查", "section": "oversight", "type": "output"}
+    {
+      "id": "npc",
+      "label": "全国人大常委会",
+      "section": "g1",
+      "type": "actor"
+    },
+    {
+      "id": "cen",
+      "label": "中共中央·国务院",
+      "section": "g1",
+      "type": "actor"
+    },
+    {
+      "id": "shpc",
+      "label": "上海市人大及其常委会",
+      "section": "g2",
+      "type": "actor"
+    },
+    {
+      "id": "pdrpc",
+      "label": "浦东新区人大常委会",
+      "section": "g2",
+      "type": "actor"
+    },
+    {
+      "id": "pdreg",
+      "label": "浦东新区法规（变通规定）",
+      "section": "g3",
+      "type": "norm"
+    },
+    {
+      "id": "pdmeas",
+      "label": "浦东新区管理措施",
+      "section": "g3",
+      "type": "norm"
+    },
+    {
+      "id": "f1",
+      "label": "全国人大常委会·国务院备案",
+      "section": "g4",
+      "type": "output"
+    },
+    {
+      "id": "f2",
+      "label": "上海市人大常委会·市政府备案",
+      "section": "g4",
+      "type": "output"
+    }
   ],
   "edges": [
-    {"from": "sc", "to": "npc", "label": "提请", "kind": "flow"},
-    {"from": "npc", "to": "shpc", "label": "授权", "kind": "authorize"},
-    {"from": "shpc", "to": "pdreg", "label": "制定", "kind": "flow"},
-    {"from": "pdgov", "to": "pdnorm", "label": "制定", "kind": "flow"},
-    {"from": "pdreg", "to": "filing", "label": "报请备案", "kind": "guide"},
-    {"from": "pdnorm", "to": "filing", "label": "报备", "kind": "guide"},
-    {"from": "shpc", "to": "pdnorm", "label": "指导", "kind": "guide"}
+    {
+      "from": "npc",
+      "to": "shpc",
+      "label": "立法授权",
+      "kind": "authorize"
+    },
+    {
+      "from": "cen",
+      "to": "pdrpc",
+      "label": "先行先试",
+      "kind": "guide"
+    },
+    {
+      "from": "shpc",
+      "to": "pdreg",
+      "label": "制定",
+      "kind": "flow"
+    },
+    {
+      "from": "pdrpc",
+      "to": "pdmeas",
+      "label": "制定",
+      "kind": "flow"
+    },
+    {
+      "from": "pdreg",
+      "to": "f1",
+      "label": "报请备案",
+      "kind": "guide"
+    },
+    {
+      "from": "pdmeas",
+      "to": "f2",
+      "label": "报备",
+      "kind": "guide"
+    }
   ]
 }
