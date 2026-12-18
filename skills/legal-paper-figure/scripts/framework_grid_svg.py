@@ -236,6 +236,31 @@ KIND_CN = {"authorize": "授权/创设", "flow": "流程/移送", "guide": "指�
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
+def _overpass_bridges(ax, edge_polys, edge_kinds, z=3.05, margin=1.7, half=1.05):
+    """局部过桥(Cartography overpass)：只在'实线×虚线'的真十字交点画白底方块,
+    z 介于虚芯(2.5)与实芯(3.5)之间→实线连续、虚线被干净断开, 取代已废除的全局 Halo.
+    T字/L 共端点交点由 margin 排除(交点须同时落在两段的内部)→ 不再咬断汇流。
+    只对 cross>0 的网状治理图生效; sieve/clean/layered 等 cross=0 图零新增元素。"""
+    from matplotlib.patches import Rectangle as _Rect
+    polys = list(edge_polys.values()) if isinstance(edge_polys, dict) else list(edge_polys)
+    kinds = list(edge_kinds.values()) if isinstance(edge_kinds, dict) else list(edge_kinds)
+    hsegs, vsegs = [], []
+    for pts, kind in zip(polys, kinds):
+        solid = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND]).get("ls") == "solid"
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            if abs(y1 - y2) < 0.3:
+                hsegs.append((min(x1, x2), max(x1, x2), (y1 + y2) / 2, solid))
+            elif abs(x1 - x2) < 0.3:
+                vsegs.append((min(y1, y2), max(y1, y2), (x1 + x2) / 2, solid))
+    for hx0, hx1, hy, hs in hsegs:
+        for vy0, vy1, vx, vs in vsegs:
+            if hs == vs:            # 同线型交叉无需桥; 一实一虚才做"实压虚"
+                continue
+            if hx0 + margin < vx < hx1 - margin and vy0 + margin < hy < vy1 - margin:
+                ax.add_patch(_Rect((vx - half, hy - half), 2 * half, 2 * half,
+                                   facecolor="white", edgecolor="none", zorder=z))
+
+
 def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                         print_width_mm=150.0, cjk_style="auto"):
     """确定性网格框架图。返回 (fig, ax, node_texts, edge_texts, meta)，兼容 draw_graph。"""
@@ -1070,6 +1095,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         for _k, _p in edge_polys.items():
             _s.stderr.write("  [%s] %s\n" % (edge_kinds.get(_k, "?"),
                         " -> ".join("(%.1f,%.1f)" % (a, b) for a, b in _p)))
+    _overpass_bridges(ax, edge_polys, edge_kinds)
     return fig, ax, node_texts, edge_texts, meta
 
 
@@ -1202,6 +1228,7 @@ def draw_grid_sieve(plt, mode, sections, nodes, edges, boundaries=(), print_widt
         "dash_solid_crossings": _count_dash_solid(edge_polys, edge_kinds),
         "dangling_endpoints": _count_dangling(pos, edge_polys),
     }
+    _overpass_bridges(ax, edge_polys, edge_kinds)
     return fig, ax, node_texts, edge_texts, meta
 
 
