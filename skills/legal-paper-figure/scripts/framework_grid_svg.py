@@ -225,14 +225,14 @@ NODE_STYLE = {
 EDGE_STYLE = {
     "authorize": dict(color="#1F1F1F", lw=1.9, ls="solid", arrow="-|>"),
     "flow":      dict(color="#262626", lw=0.9, ls="solid", arrow="-|>"),
-    "guide":     dict(color="#2E2E2E", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
+    "guide":     dict(color="#2E2E2E", lw=0.85, ls=(0, (4, 2)), arrow="-|>"),
     "feedback":  dict(color="#2E2E2E", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
     "link":      dict(color="#2E2E2E", lw=0.8, ls=(0, (5, 3)), arrow="-|>"),
     "file":      dict(color="#2E2E2E", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
     "supervise": dict(color="#2E2E2E", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "授权/创设", "flow": "流程/制定", "guide": "指导/备案/衔接", "feedback": "退回补正",
+KIND_CN = {"authorize": "授权/创设", "flow": "提请/制定", "guide": "指导/备案/衔接", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
