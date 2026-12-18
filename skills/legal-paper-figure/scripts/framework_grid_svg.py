@@ -225,11 +225,11 @@ NODE_STYLE = {
 EDGE_STYLE = {
     "authorize": dict(color="#1F1F1F", lw=1.9, ls="solid", arrow="-|>"),
     "flow":      dict(color="#262626", lw=0.9, ls="solid", arrow="-|>"),
-    "guide":     dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
-    "feedback":  dict(color="#4A4A4A", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
-    "link":      dict(color="#4A4A4A", lw=0.8, ls=(0, (5, 3)), arrow="-|>"),
-    "file":      dict(color="#4A4A4A", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
-    "supervise": dict(color="#4A4A4A", lw=0.8, ls="solid", arrow="-|>"),
+    "guide":     dict(color="#2E2E2E", lw=0.8, ls=(0, (5, 2, 1.2, 2)), arrow="-|>"),
+    "feedback":  dict(color="#2E2E2E", lw=0.8, ls=(0, (4, 2.2)), arrow="-|>"),
+    "link":      dict(color="#2E2E2E", lw=0.8, ls=(0, (5, 3)), arrow="-|>"),
+    "file":      dict(color="#2E2E2E", lw=0.8, ls=(0, (1.4, 1.6)), arrow="-|>"),
+    "supervise": dict(color="#2E2E2E", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
 KIND_CN = {"authorize": "授权/创设", "flow": "流程/移送", "guide": "指导", "feedback": "退回补正",
@@ -685,7 +685,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                               linestyle=est["ls"],
                               zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
                               shrinkA=0, shrinkB=0)
-        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 0.9, foreground="white"),
+        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + (2.6 if est["ls"] == "solid" else 0.9), foreground="white"),
                               PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
