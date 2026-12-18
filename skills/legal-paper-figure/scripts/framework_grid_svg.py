@@ -740,8 +740,10 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
 
     # —— 微调1：同节点多边端口对称分离（根治“视觉焊死/假箭头/梯子”）——
     out_fwd, in_fwd = defaultdict(list), defaultdict(list)
+    _out_kind = {}
     for (s, d, lab, kind) in fwd_edges:
         out_fwd[s].append(d); in_fwd[d].append(s)
+        _out_kind.setdefault(s, []).append((d, kind))   # 区分同源不同关系，避免不同 kind 共用主干致"半途变线型"
     # 可归并判定：仅当某目标的全部前向入边来自同一(分区,子行)的并列兄弟(如 备案/报备、人大+常委会→决策)
     # 才把入点collapse到顶边中心形成托举汇流；否则保持端口分离（避免非同组边共用箭头/重影）。
     _collapsible = {}
@@ -850,10 +852,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
             if tg_in[_d] > 1 and _collapsible.get(_d):
                 key = ("join", _d, sub_rank.get(_d, 0))
             elif src_out[_s] > 1:
-                # 同源多条跨区出边、目标同分区同子行 → 共享一条等高总线，
-                # 从源中心单主干下探再对称左右分叉：消除"属于/超出范围"等分叉的高低差
-                # （避免被误读成先后），并杜绝单条长横线横穿邻列造成的交叠。
-                key = ("fork", _s, node_sec[_d], sub_rank.get(_d, 0))
+                # 同源、同 kind、目标同分区同子行 → 共享一条等高总线，从源中心单主干下探再对称
+                # 左右分叉。加入 kind 维度：不同关系(如指导vs衔接)绝不共用主干，杜绝"一根母线半途变线型"。
+                key = ("fork", _s, node_sec[_d], sub_rank.get(_d, 0), e[3])
             else:
                 key = ("solo", _s, _d)
             groups[key].append(e)
@@ -887,7 +888,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         else:
             _trunk_lp = None
         # 分叉：同源多条正向出边 → 单条主干从源中心下探再左右分（决策“一条线再分开左右两边”）
-        if len(out_fwd.get(s, [])) > 1:
+        if len([x for x in _out_kind.get(s, []) if x[1] == kind]) > 1:
             ex = cx_of[s]
         # 汇流：同目标多入边且属并列兄弟(同组) → 并列等高、并到目标顶中心（备案/报备 托举）；
         #      非同组多入边 → 保持端口分离（enter_x 已散布，不强制中心，避免共用箭头/重影）
