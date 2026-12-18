@@ -1132,7 +1132,10 @@ def main():
                 graph_meta = None
         else:
             if use_grid:
-                fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_framework(
+                _arch = FRAMEWORK_GRID._detect_arch(mode, list(sections.keys()), nodes)
+                _fn = (FRAMEWORK_GRID.draw_grid_sieve if _arch == "decision-sieve"
+                       else FRAMEWORK_GRID.draw_grid_framework)
+                fig, ax, texts, edge_texts, graph_meta = _fn(
                     plt, mode, sections, nodes, edges, boundaries,
                     print_width_mm=args.print_width_mm, cjk_style=args.cjk_style)
             else:

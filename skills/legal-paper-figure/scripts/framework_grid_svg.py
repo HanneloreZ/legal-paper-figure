@@ -1074,6 +1074,139 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
     return fig, ax, node_texts, edge_texts, meta
 
 
+def draw_grid_sieve(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
+    """decision-sieve 漏斗布局（契约 §1/§3）：中轴等宽审查卡片垂直递进 + 右侧淘汰汇流总线 + 底部通过终态。
+    仅当拓扑路由判定为 decision-sieve 时启用；返回与 draw_grid_framework 兼容的 5 元组。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+    from matplotlib.path import Path as MPath
+    import matplotlib.patheffects as PE
+    meas = _Measurer(cjk_style)
+    W_mm = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    sec_ids = list(sections.keys())
+    BAND_X0, BAND_X1 = MARGIN_X, W_mm - MARGIN_X
+    CONTENT_X0 = BAND_X0 + TITLE_COL_W
+    CONTENT_W = BAND_X1 - CONTENT_X0
+    spine_id, extras = {}, []
+    for sid in sec_ids:
+        cands = [n for n, v in nodes.items() if v[0] == sid]
+        cands.sort(key=lambda n: 0 if nodes[n][2] == "decision" else 1)
+        spine_id[sid] = cands[0] if cands else None
+        extras += cands[1:]
+    SPINE_W = min(CONTENT_W * 0.46, 54.0)
+    BUS_W = min(CONTENT_W * 0.30, 40.0)
+    NODE_H = 13.0
+    row_h = NODE_H + 12.0
+    spine_cx = CONTENT_X0 + CONTENT_W * 0.33
+    bus_cx = CONTENT_X0 + CONTENT_W * 0.80
+    band_boxes, pos = [], {}
+    y = MARGIN_Y
+    for sid in sec_ids:
+        band_boxes.append((sid, BAND_X0, y, BAND_X1 - BAND_X0, row_h))
+        s = spine_id.get(sid)
+        if s and s in nodes:
+            pos[s] = (spine_cx - SPINE_W / 2.0, y + (row_h - NODE_H) / 2.0, SPINE_W, NODE_H)
+        for n in extras:
+            if nodes[n][0] == sid:
+                pos[n] = (bus_cx - BUS_W / 2.0, y + (row_h - NODE_H) / 2.0, BUS_W, NODE_H)
+        y += row_h
+    H_mm = y + MARGIN_Y
+    fig, ax = plt.subplots(figsize=(W_mm / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W_mm), ylim=(H_mm, 0))
+    ax.axis("off")
+    for sid, x0, y0, bw, bh in band_boxes:
+        ax.add_patch(Rectangle((x0, y0), bw, bh, facecolor="#F8F7F4", edgecolor="#D4D2CA", linewidth=0.6, zorder=0))
+        ax.add_patch(Rectangle((x0, y0), TITLE_COL_W, bh, facecolor="#EFEEE9", edgecolor="none", zorder=0))
+        ax.plot([CONTENT_X0, CONTENT_X0], [y0, y0 + bh], color="#D4D2CA", linewidth=0.5, zorder=1)
+        tl = wrap_text_mm(sections.get(sid, "") or "", TITLE_COL_W - 4.0, TITLE_PT, meas)
+        if tl and tl != [""]:
+            ax.text(x0 + TITLE_COL_W / 2, y0 + bh / 2, "\n".join(tl), ha="center", va="center",
+                    fontsize=TITLE_PT, color="#222222", fontweight="bold", zorder=7, linespacing=1.2)
+
+    def node_lines(nid, tw):
+        _sec, label, ntype, nmeta = nodes[nid]
+        lines = wrap_text_mm(label, tw, MAIN_PT, meas)
+        if isinstance(nmeta, dict) and nmeta.get("expand") and nmeta.get("lines"):
+            for it in nmeta["lines"]:
+                lines += wrap_text_mm("· " + str(it), tw, MAIN_PT, meas)
+        return lines
+    node_texts = []
+    for nid, (x, ny, w, h) in pos.items():
+        _sec, label, ntype, nmeta = nodes[nid]
+        term = ntype in ("output", "terminal")
+        st = dict(NODE_STYLE.get("terminal", NODE_STYLE["output"]) if ntype == "terminal"
+                  else NODE_STYLE.get(ntype, NODE_STYLE["process"]))
+        ax.add_patch(FancyBboxPatch((x, ny), w, h,
+                                    boxstyle="round,pad=0,rounding_size=" + ("2.6" if term else "1.2"),
+                                    facecolor=st["fc"], edgecolor=st["ec"], linewidth=st["lw"],
+                                    linestyle=st["ls"], zorder=3))
+        if st.get("double"):
+            ax.add_patch(FancyBboxPatch((x + 0.8, ny + 0.8), w - 1.6, h - 1.6,
+                                        boxstyle="round,pad=0,rounding_size=1.0",
+                                        facecolor="none", edgecolor="#4A4A4A", linewidth=0.45, zorder=3))
+        node_texts.append(ax.text(x + w / 2, ny + h / 2, "\n".join(node_lines(nid, max(10.0, w - 2 * TEXT_PAD_X))),
+                                  ha="center", va="center", fontsize=MAIN_PT, color="#1F1F1F",
+                                  zorder=4, linespacing=1.18))
+
+    edge_texts, edge_polys, edge_kinds = [], {}, {}
+    spine_order = [spine_id[s] for s in sec_ids if spine_id.get(s)]
+    spine_rank = {n: i for i, n in enumerate(spine_order)}
+
+    def _add(pts, kind):
+        est = EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND])
+        sh = [pts[0]]
+        for p in pts[1:]:
+            if abs(p[0] - sh[-1][0]) > 1e-4 or abs(p[1] - sh[-1][1]) > 1e-4:
+                sh.append(p)
+        arr = FancyArrowPatch(path=MPath(sh, [MPath.MOVETO] + [MPath.LINETO] * (len(sh) - 1)),
+                              arrowstyle=est["arrow"], mutation_scale=8, linewidth=est["lw"],
+                              color=est["color"], linestyle=est["ls"],
+                              zorder=2.5 + (1.0 if est["ls"] == "solid" else 0.0), shrinkA=0, shrinkB=0)
+        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + (2.6 if est["ls"] == "solid" else 0.9),
+                                            foreground="white"), PE.Normal()])
+        ax.add_patch(arr)
+        key = tuple(tuple(p) for p in sh)
+        edge_polys[key] = sh
+        edge_kinds[key] = kind
+        return sh
+
+    for (s, d, lab, kind) in edges:
+        if s not in pos or d not in pos:
+            continue
+        sx, sy, sw, sh_ = pos[s]
+        dx, dy, dw, dh = pos[d]
+        s_rank, d_rank = spine_rank.get(s), spine_rank.get(d)
+        if s_rank is not None and d_rank == s_rank + 1 and abs((sx + sw / 2) - (dx + dw / 2)) < 1.5:
+            x0 = sx + sw / 2.0
+            pts = _add([(x0, sy + sh_), (x0, dy)], kind)
+            if lab:
+                edge_texts.append(ax.text(x0 + 1.6, (sy + sh_ + dy) / 2.0, lab, ha="left", va="center",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+        else:
+            x0, y0 = sx + sw, sy + sh_ / 2.0
+            xT, yT = dx + dw / 2.0, dy
+            pts = _add([(x0, y0), (bus_cx, y0), (bus_cx, yT - 1.2), (xT, yT - 1.2), (xT, yT)], kind)
+            if lab:
+                edge_texts.append(ax.text((x0 + bus_cx) / 2.0, y0 - 1.4, lab, ha="center", va="bottom",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+
+    box_list = list(pos.values())
+    meta = {
+        "engine": "grid",
+        "archetype": "decision-sieve",
+        "canvas_in": [round(W_mm / MM_PER_IN, 2), round(H_mm / MM_PER_IN, 2)],
+        "canvas_mm": [round(W_mm, 1), round(H_mm, 1)],
+        "aspect_ratio": round(W_mm / max(H_mm, 1e-6), 2),
+        "boxes": {nid: [round(v[0], 2), round(v[1], 2), round(v[2], 2), round(v[3], 2)] for nid, v in pos.items()},
+        "box_list": box_list,
+        "edges_drawn": len(edge_polys),
+        "edge_crossings": _count_crossings(edge_polys.values()),
+        "dash_solid_crossings": _count_dash_solid(edge_polys, edge_kinds),
+        "dangling_endpoints": _count_dangling(pos, edge_polys),
+    }
+    return fig, ax, node_texts, edge_texts, meta
+
+
 # —— v14 规格2A：swimlane（角色行 × 阶段列）150mm 毫米网格引擎 ——
 SW_MAIN_PT = 8.5
 SW_EDGE_PT = 7.8

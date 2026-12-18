@@ -536,8 +536,8 @@ def export(fig, destination, stem, png=True, dpi=300, watermark=None):
             stamped = None
             if png and watermark:
                 stamped = fig.text(0.5, 0.5, watermark, transform=fig.transFigure,
-                                   rotation=28, ha="center", va="center", fontsize=42,
-                                   color="#8c8c8c", alpha=0.14, zorder=1000)
+                                   rotation=30, ha="center", va="center", fontsize=21,
+                                   color="#9a9a9a", alpha=0.085, zorder=1000)
                 fig.canvas.draw()
             if png:
                 fig.savefig(destination / (stem + ".png"), dpi=dpi, facecolor="white",
