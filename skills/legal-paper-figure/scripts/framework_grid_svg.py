@@ -232,7 +232,7 @@ EDGE_STYLE = {
     "supervise": dict(color="#2E2E2E", lw=0.8, ls="solid", arrow="-|>"),
 }
 DEFAULT_KIND = "flow"
-KIND_CN = {"authorize": "立法授权", "flow": "提请/制定", "guide": "备案·先行先试", "feedback": "退回补正",
+KIND_CN = {"authorize": "立法授权", "flow": "制定", "guide": "备案·先行先试", "feedback": "退回补正",
            "link": "衔接", "file": "报备/备案", "supervise": "监督"}
 
 
@@ -1028,8 +1028,9 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
         lx, ly, ha = r[0], r[1], r[2]
         is_short = r[3] if len(r) >= 4 else False  # v11 规格2：短段描边收窄 2.0
         lt = ax.text(lx, ly, lab, ha=ha, va="center", fontsize=EDGE_PT, color="#333333", zorder=6)
-        lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
-                                          foreground=_bg_color_at(ly))])
+        if ha == "center":   # 仅骑线标签需白描边断开自身线段; 竖线旁 off-line 标签不加(避免米色底白补丁)
+            lt.set_path_effects([PE.withStroke(linewidth=2.0 if is_short else 3.4,
+                                              foreground=_bg_color_at(ly))])
         edge_texts.append(lt)
 
     # 底部极简图例

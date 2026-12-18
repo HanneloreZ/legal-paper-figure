@@ -6,7 +6,7 @@
   "groups": [
     {
       "id": "g1",
-      "label": "中央授权"
+      "label": "中央授权与指引"
     },
     {
       "id": "g2",
@@ -66,7 +66,7 @@
     },
     {
       "id": "f2",
-      "label": "上海市人大常委会·市政府备案",
+      "label": "上海市人大常委会备案",
       "section": "g4",
       "type": "output"
     }
@@ -105,7 +105,7 @@
     {
       "from": "pdmeas",
       "to": "f2",
-      "label": "报备",
+      "label": "报请备案",
       "kind": "guide"
     }
   ]
