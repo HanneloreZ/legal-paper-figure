@@ -1,97 +1,30 @@
 {
   "layout": "timeline",
   "title": "刑事诉讼程序演进图（公诉案件）",
-  "source": "据《刑事诉讼法》第一审程序编",
+  "source": "据《刑事诉讼法》第一审、第二审程序编",
   "layers": [
-    {
-      "id": "p1",
-      "label": "立案"
-    },
-    {
-      "id": "p2",
-      "label": "侦查"
-    },
-    {
-      "id": "p3",
-      "label": "审查起诉"
-    },
-    {
-      "id": "p4",
-      "label": "审判"
-    },
-    {
-      "id": "p5",
-      "label": "执行"
-    }
+    {"id": "s1", "label": "立案"},
+    {"id": "s2", "label": "侦查"},
+    {"id": "s3", "label": "审查起诉"},
+    {"id": "s4", "label": "第一审"},
+    {"id": "s5", "label": "第二审"},
+    {"id": "s6", "label": "执行"}
   ],
   "nodes": [
-    {
-      "id": "a1",
-      "label": "立案",
-      "section": "p1",
-      "type": "process"
-    },
-    {
-      "id": "a2",
-      "label": "侦查",
-      "section": "p2",
-      "type": "process"
-    },
-    {
-      "id": "a3",
-      "label": "审查起诉",
-      "section": "p3",
-      "type": "process"
-    },
-    {
-      "id": "a4",
-      "label": "第一审",
-      "section": "p4",
-      "type": "process"
-    },
-    {
-      "id": "a5",
-      "label": "执行",
-      "section": "p5",
-      "type": "output"
-    }
+    {"id": "n1", "label": "立案侦查", "section": "s1", "type": "process"},
+    {"id": "n2", "label": "侦查终结", "section": "s2", "type": "process"},
+    {"id": "n3", "label": "审查起诉", "section": "s3", "type": "process"},
+    {"id": "n4", "label": "第一审裁判", "section": "s4", "type": "process"},
+    {"id": "n5", "label": "第二审裁判", "section": "s5", "type": "decision"},
+    {"id": "n6", "label": "交付执行", "section": "s6", "type": "output"}
   ],
   "edges": [
-    {
-      "from": "a1",
-      "to": "a2",
-      "label": "立案后",
-      "kind": "flow"
-    },
-    {
-      "from": "a2",
-      "to": "a3",
-      "label": "移送",
-      "kind": "flow"
-    },
-    {
-      "from": "a3",
-      "to": "a4",
-      "label": "提起公诉",
-      "kind": "flow"
-    },
-    {
-      "from": "a4",
-      "to": "a5",
-      "label": "生效裁判",
-      "kind": "flow"
-    },
-    {
-      "from": "a3",
-      "to": "a2",
-      "label": "退回补充侦查",
-      "kind": "feedback"
-    },
-    {
-      "from": "a4",
-      "to": "a3",
-      "label": "发回重审",
-      "kind": "feedback"
-    }
+    {"from": "n1", "to": "n2", "label": "移送", "kind": "flow"},
+    {"from": "n2", "to": "n3", "label": "侦查终结", "kind": "flow"},
+    {"from": "n3", "to": "n4", "label": "提起公诉", "kind": "flow"},
+    {"from": "n4", "to": "n5", "label": "上诉抗诉", "kind": "flow"},
+    {"from": "n5", "to": "n6", "label": "生效裁判", "kind": "flow"},
+    {"from": "n3", "to": "n2", "label": "退回补充侦查", "kind": "feedback"},
+    {"from": "n5", "to": "n4", "label": "发回重审", "kind": "feedback"}
   ]
 }

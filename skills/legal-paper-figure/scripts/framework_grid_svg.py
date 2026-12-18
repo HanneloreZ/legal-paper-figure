@@ -1664,7 +1664,9 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
         by_col[sec_ids[-1]] += orphans
     TITLE_Y, TITLE_H = 1.0, 9.0
     BOX_TOP = TITLE_Y + TITLE_H + 7.0
-    NODE_W = min(col_w * 0.80, 30.0)
+    max_lab = max((len(e[2]) for e in edges if e[2]), default=2)  # 最长边标签字数
+    gap_min = max_lab * 2.2 + 5.0  # 4字≈14mm
+    NODE_W = min(col_w * 0.62, max(16.0, (X1 - X0 - (ncol - 1) * gap_min) / max(ncol, 1)))
     NODE_H = 15.0
     vgap = 6.0
     pos, col_cx = {}, {}
@@ -1690,9 +1692,14 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
     ax.set(xlim=(0, W), ylim=(H_mm, 0))
     ax.axis("off")
+    # 家族视觉容器 (E) — 暖灰外框 + 表头底色条
+    ax.add_patch(Rectangle((X0, TITLE_Y), X1 - X0, max_bottom + 4.0 - TITLE_Y,
+                           facecolor="none", edgecolor="#C4C0B8", linewidth=0.9, zorder=0))
+    ax.add_patch(Rectangle((X0, TITLE_Y), X1 - X0, TITLE_H,
+                           facecolor="#EAE8E1", edgecolor="none", zorder=0))
     for ci in range(ncol + 1):
         gx = X0 + col_w * ci
-        ax.plot([gx, gx], [TITLE_Y, max_bottom + 3.0], color="#D4D2CA", linewidth=0.5, zorder=0)
+        ax.plot([gx, gx], [TITLE_Y, max_bottom + 3.0], color="#D4D2CA", linewidth=0.5, zorder=1)
     for sid in sec_ids:
         tl = wrap_text_mm(sections.get(sid, "") or "", col_w - 3.0, TITLE_PT, meas)
         if tl:
@@ -1707,8 +1714,11 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
     first = next((rep_row[s] for s in sec_ids if s in rep_row), None)
     if first:
         axis_y = first[1] + first[3] / 2.0
+    axis_y = TITLE_Y + TITLE_H + 3.0
     ax.add_patch(FancyArrowPatch((X0 + 0.5, axis_y), (X1 - 0.5, axis_y), arrowstyle="-|>",
-                                 mutation_scale=11, color="#9A978C", linewidth=1.3, zorder=1))
+                                 mutation_scale=10, color="#9A978C", linewidth=1.2, zorder=2))
+    for sid in sec_ids:
+        ax.plot(col_cx[sid], axis_y, "o", ms=3.2, color="#9A978C", zorder=2)
     def node_lines(nid, tw):
         _sec, label, ntype, nmeta = nodes[nid]
         lines = wrap_text_mm(label, tw, MAIN_PT, meas)
@@ -1764,7 +1774,7 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
             ym = sy + sh_ / 2.0
             _add([(x0, ym), (x1, ym)], "feedback" if kind == "feedback" else kind)
             if lab:
-                edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.3, lab, ha="center", va="bottom",
+                edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.8, lab, ha="center", va="bottom",
                                           fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
         elif rs == rd:
             x0 = sx + sw / 2.0
@@ -1776,8 +1786,8 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
             depth = rs - rd - 1
             ay = arc_base + 5.0 * depth
             stagger[depth] = ay
-            x0 = sx + sw / 2.0
-            x1 = dx + dw / 2.0
+            x0 = sx + sw * 0.35   # 向左出端口偏左(B: port separation)
+            x1 = dx + dw * 0.65   # 向右入端口偏右
             k = kind if EDGE_STYLE.get(kind, EDGE_STYLE[DEFAULT_KIND]).get("ls", "solid") != "solid" else "feedback"
             _add([(x0, sy + sh_), (x0, ay), (x1, ay), (x1, dy + dh)], k)
             if lab:

@@ -137,7 +137,7 @@ def parse(raw):
         raise UserError("E_STRUCTURE", "结构包含未定义的顶层字段。")
     sections = {}
     boundaries = set()
-    for section in items(raw, key, 5, {"id", "label"}, optional_extra={"boundary"}):
+    for section in items(raw, key, 10 if mode == "timeline" else 5, {"id", "label"}, optional_extra={"boundary"}):
         token = identifier(section["id"])
         if token in sections:
             raise UserError("E_STRUCTURE", "分区 ID 须唯一。")
