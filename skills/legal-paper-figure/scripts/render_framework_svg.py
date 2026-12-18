@@ -201,6 +201,13 @@ def parse(raw):
             raise UserError("E_STRUCTURE", f"连线 kind 无效：{kind}")
         edges.append((start, end, edge_label, kind))
         seen.add((start, end))
+    # —— Legal Graph Linter（契约 §4）：decision 判断节点须 True/False 双出口完备 ——
+    if mode in ("layered", "governance"):
+        _out_deg = Counter(e[0] for e in edges)
+        for _nid, (_sec, _lab, _typ, _meta) in nodes.items():
+            if _typ == "decision" and _out_deg.get(_nid, 0) < 2:
+                raise UserError("E_STRUCTURE",
+                    f"判断节点「{_lab}」出边不足 2 条：阶梯式审查须同时有「通过→下一阶」与「淘汰→违法/不予通过」两条出路，缺 True/False 双出口会使审查逻辑树残缺。请补全再渲染。")
     title = label(raw.get("title"), 64)
     source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
     description = label(raw["description"], 160) if "description" in raw else ""
