@@ -685,8 +685,7 @@ def draw_grid_framework(plt, mode, sections, nodes, edges, boundaries=(),
                               linestyle=est["ls"],
                               zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
                               shrinkA=0, shrinkB=0)
-        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + (2.6 if est["ls"] == "solid" else 0.9), foreground="white"),
-                              PE.Normal()])
+        arr.set_path_effects(([PE.withStroke(linewidth=est["lw"] + 1.2, foreground="white")] if est["ls"] == "solid" else []) + [PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
         edge_polys[tuple(tuple(p) for p in pts)] = pts
@@ -1162,8 +1161,7 @@ def draw_grid_sieve(plt, mode, sections, nodes, edges, boundaries=(), print_widt
                               arrowstyle=est["arrow"], mutation_scale=8, linewidth=est["lw"],
                               color=est["color"], linestyle=est["ls"],
                               zorder=2.5 + (1.0 if est["ls"] == "solid" else 0.0), shrinkA=0, shrinkB=0)
-        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + (2.6 if est["ls"] == "solid" else 0.9),
-                                            foreground="white"), PE.Normal()])
+        arr.set_path_effects(([PE.withStroke(linewidth=est["lw"] + 1.2, foreground="white")] if est["ls"] == "solid" else []) + [PE.Normal()])
         ax.add_patch(arr)
         key = tuple(tuple(p) for p in sh)
         edge_polys[key] = sh
@@ -1471,8 +1469,7 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
                               linestyle=est["ls"],
                               zorder=2.5 + edges_drawn * 0.001 + (1.0 if est["ls"] == "solid" else 0.0),
                               shrinkA=0, shrinkB=0)
-        arr.set_path_effects([PE.withStroke(linewidth=est["lw"] + 2.0, foreground="white"),
-                              PE.Normal()])
+        arr.set_path_effects(([PE.withStroke(linewidth=est["lw"] + 1.2, foreground="white")] if est["ls"] == "solid" else []) + [PE.Normal()])
         ax.add_patch(arr)
         edges_drawn += 1
         edge_polys.append(pts)  # 交叉统计仍按原始折点

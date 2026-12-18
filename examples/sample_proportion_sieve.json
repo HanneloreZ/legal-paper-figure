@@ -1,0 +1,26 @@
+{
+  "layout": "layered",
+  "title": "比例原则三阶层审查框架",
+  "source": "作者构建的分析框架（拟议，据《立法法》第72条精神）",
+  "layers": [
+    {"id": "a", "label": "适当性"},
+    {"id": "b", "label": "必要性"},
+    {"id": "c", "label": "狭义比例"},
+    {"id": "d", "label": "结论"}
+  ],
+  "nodes": [
+    {"id": "suit", "label": "手段是否有助于目的？", "section": "a", "type": "decision"},
+    {"id": "nec", "label": "是否为最小侵害手段？", "section": "b", "type": "decision"},
+    {"id": "bal", "label": "法益是否成比例？", "section": "c", "type": "decision"},
+    {"id": "pass", "label": "通过（合宪·合法）", "section": "d", "type": "output"},
+    {"id": "fail", "label": "违反比例原则", "section": "d", "type": "output"}
+  ],
+  "edges": [
+    {"from": "suit", "to": "nec", "label": "是", "kind": "flow"},
+    {"from": "suit", "to": "fail", "label": "否", "kind": "flow"},
+    {"from": "nec", "to": "bal", "label": "是", "kind": "flow"},
+    {"from": "nec", "to": "fail", "label": "否", "kind": "flow"},
+    {"from": "bal", "to": "pass", "label": "是", "kind": "flow"},
+    {"from": "bal", "to": "fail", "label": "否", "kind": "flow"}
+  ]
+}
