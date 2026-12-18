@@ -11,16 +11,16 @@
     {"id": "s6", "label": "执行"}
   ],
   "nodes": [
-    {"id": "n1", "label": "立案侦查", "section": "s1", "type": "process"},
+    {"id": "n1", "label": "决定立案", "section": "s1", "type": "process"},
     {"id": "n2", "label": "侦查终结", "section": "s2", "type": "process"},
-    {"id": "n3", "label": "审查起诉", "section": "s3", "type": "process"},
-    {"id": "n4", "label": "第一审裁判", "section": "s4", "type": "process"},
-    {"id": "n5", "label": "第二审裁判", "section": "s5", "type": "decision"},
+    {"id": "n3", "label": "起诉审查", "section": "s3", "type": "process"},
+    {"id": "n4", "label": "一审裁判", "section": "s4", "type": "process"},
+    {"id": "n5", "label": "二审裁判", "section": "s5", "type": "process"},
     {"id": "n6", "label": "交付执行", "section": "s6", "type": "output"}
   ],
   "edges": [
-    {"from": "n1", "to": "n2", "label": "移送", "kind": "flow"},
-    {"from": "n2", "to": "n3", "label": "侦查终结", "kind": "flow"},
+    {"from": "n1", "to": "n2", "label": "立案侦查", "kind": "flow"},
+    {"from": "n2", "to": "n3", "label": "移送审查", "kind": "flow"},
     {"from": "n3", "to": "n4", "label": "提起公诉", "kind": "flow"},
     {"from": "n4", "to": "n5", "label": "上诉抗诉", "kind": "flow"},
     {"from": "n5", "to": "n6", "label": "生效裁判", "kind": "flow"},

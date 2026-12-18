@@ -1664,8 +1664,10 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
         by_col[sec_ids[-1]] += orphans
     TITLE_Y, TITLE_H = 1.0, 9.0
     BOX_TOP = TITLE_Y + TITLE_H + 7.0
-    max_lab = max((len(e[2]) for e in edges if e[2]), default=2)  # 最长边标签字数
-    gap_min = max_lab * 2.2 + 5.0  # 4字≈14mm
+    _flab = [len(e[2]) for e in edges if e[2]]
+    max_lab = max(_flab, default=2)
+    eff = (max_lab + 1) // 2 if max_lab >= 4 else max_lab   # ≥4字自动折两行→有效半宽
+    gap_min = eff * 2.2 + 5.0
     NODE_W = min(col_w * 0.62, max(16.0, (X1 - X0 - (ncol - 1) * gap_min) / max(ncol, 1)))
     NODE_H = 15.0
     vgap = 6.0
@@ -1692,14 +1694,16 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
     ax.set(xlim=(0, W), ylim=(H_mm, 0))
     ax.axis("off")
-    # 家族视觉容器 (E) — 暖灰外框 + 表头底色条
-    ax.add_patch(Rectangle((X0, TITLE_Y), X1 - X0, max_bottom + 4.0 - TITLE_Y,
+    # 家族视觉容器 (E) — 暖灰外框(包住回退弧区) + 表头底色条
+    frame_bottom = max(max_bottom + 4.0, arc_base + 5.0 * max(0, max_rankdiff - 1) + 3.0)
+    frame_bottom = min(frame_bottom, H_mm - MARGIN_Y * 0.4)
+    ax.add_patch(Rectangle((X0, TITLE_Y), X1 - X0, frame_bottom - TITLE_Y,
                            facecolor="none", edgecolor="#C4C0B8", linewidth=0.9, zorder=0))
     ax.add_patch(Rectangle((X0, TITLE_Y), X1 - X0, TITLE_H,
                            facecolor="#EAE8E1", edgecolor="none", zorder=0))
     for ci in range(ncol + 1):
         gx = X0 + col_w * ci
-        ax.plot([gx, gx], [TITLE_Y, max_bottom + 3.0], color="#D4D2CA", linewidth=0.5, zorder=1)
+        ax.plot([gx, gx], [TITLE_Y, max_bottom + 1.0], color="#D4D2CA", linewidth=0.5, zorder=1)
     for sid in sec_ids:
         tl = wrap_text_mm(sections.get(sid, "") or "", col_w - 3.0, TITLE_PT, meas)
         if tl:
@@ -1774,8 +1778,9 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
             ym = sy + sh_ / 2.0
             _add([(x0, ym), (x1, ym)], "feedback" if kind == "feedback" else kind)
             if lab:
-                edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.8, lab, ha="center", va="bottom",
-                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6))
+                _show = (lab[:len(lab) // 2] + "\n" + lab[len(lab) // 2:]) if len(lab) >= 4 else lab
+                edge_texts.append(ax.text((x0 + x1) / 2.0, ym - 1.8, _show, ha="center", va="bottom",
+                                          fontsize=EDGE_PT, color="#1F1F1F", zorder=6, linespacing=1.05))
         elif rs == rd:
             x0 = sx + sw / 2.0
             _add([(x0, sy + sh_), (x0, dy)], kind)
