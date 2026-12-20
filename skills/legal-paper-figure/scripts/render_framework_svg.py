@@ -136,7 +136,9 @@ def parse(raw):
         for r in raw.get("rows", [])[:12]:
             cells = {c: str(r.get("cells", {}).get(c, ""))[:44] for c in cols}
             if r.get("outcome"):
-                cells.setdefault("结果", str(r["outcome"])[:12])
+                # 直接覆盖(不能用 setdefault: cols 循环已把"结果"占位为空串)
+                last_col = cols[-1] if cols else "结果"
+                cells[last_col] = str(r["outcome"])[:12]
             rows.append({"issue": str(r.get("issue", ""))[:20], "cells": cells,
                          "source_span": r.get("source_span", [0, 0])})
         title = label(raw.get("title") or "争议焦点矩阵", 64)
