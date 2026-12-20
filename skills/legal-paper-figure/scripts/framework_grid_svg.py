@@ -1649,74 +1649,88 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
 
 
 def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
-    """争议焦点矩阵：行=焦点，列=表头字段。带 outcome 胜/负/部分着色。"""
-    from matplotlib.patches import Rectangle, FancyBboxPatch
-    import matplotlib.patheffects as PE
+    """争议焦点矩阵：行=焦点，列=[主张/抗辩/认定/依据/裁判结果]。结果列灰度可辨(文字+斜线/边框纹样,非纯色彩)。"""
+    from matplotlib.patches import Rectangle
     meas = _Measurer(cjk_style)
     W = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
     X0, X1 = MARGIN_X, W - MARGIN_X
     rows = sections.get("_rows", [])
-    cols = sections.get("_cols", ["原告主张", "被告抗辩", "法院认定", "法条依据", "结果"])
+    cols = sections.get("_cols", ["原告主张", "被告抗辩", "法院认定", "法条依据", "裁判结果"])
     ncol = len(cols); nrow = len(rows)
-    COL_FIRST_W = 28.0
-    COL_W = (X1 - X0 - COL_FIRST_W) / max(ncol - 1, 1)
-    ROW_H = max(12.0, 70.0 / max(nrow, 1))
+    COL_FIRST_W = 26.0
+    COL_W = (X1 - X0 - COL_FIRST_W) / max(ncol, 1)          # 修正: 按 ncol 分, 不溢出
     HDR_H = 10.0
-    TBL_TOP = MARGIN_Y + 1.5
-    H_mm = TBL_TOP + HDR_H + nrow * ROW_H + MARGIN_Y + 1.0
+    MAIN_PT2 = MAIN_PT - 1.0
+    # 自适应行高: 每行取各列折行最大行数
+    def _lines(txt, w):
+        return wrap_text_mm(str(txt), w, MAIN_PT2, meas) if txt else [""]
+    row_h_list = []
+    for row in rows:
+        ml = len(_lines(row["issue"], COL_FIRST_W - 4.0))
+        for cn in cols:
+            ml = max(ml, len(_lines(row["cells"].get(cn, ""), COL_W - 3.5)))
+        row_h_list.append(max(12.0, ml * (MAIN_PT2 * LINE_FACTOR * 25.4 / 72.0) + 4.5))
+    body_h = sum(row_h_list) if row_h_list else 0.0
+    table_total = HDR_H + body_h
+    H_mm = max(W / 2.15, table_total + 2 * MARGIN_Y + 6.0)   # 矩阵天然宽扁, 撑高到 aspect≤2.15 门禁内
+    TBL_TOP = max(MARGIN_Y + 1.5, (H_mm - table_total) / 2.0)  # 垂直居中
     fig, ax = plt.subplots(figsize=(W / MM_PER_IN, H_mm / MM_PER_IN))
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
     ax.set(xlim=(0, W), ylim=(H_mm, 0)); ax.axis("off")
-    # 表头行
+    # 表头
     ax.add_patch(Rectangle((X0, TBL_TOP), X1 - X0, HDR_H, facecolor="#EAE8E1", edgecolor="#C4C0B8", lw=0.6, zorder=0))
-    for ci, cn in enumerate(["焦点"] + cols):
-        cx = X0 + (COL_FIRST_W if ci == 0 else COL_FIRST_W + (ci - 1) * COL_W + COL_W / 2)
+    ax.text(X0 + COL_FIRST_W / 2, TBL_TOP + HDR_H / 2, "争议焦点", ha="center", va="center",
+            fontsize=TITLE_PT, color="#222222", fontweight="bold", zorder=7)
+    for ci, cn in enumerate(cols):
+        cx = X0 + COL_FIRST_W + ci * COL_W + COL_W / 2
         ax.text(cx, TBL_TOP + HDR_H / 2, cn, ha="center", va="center", fontsize=TITLE_PT,
                 color="#222222", fontweight="bold", zorder=7)
-    # 行
-    OUTCOME_FC = {"胜": "#DFF0D8", "负": "#F2DEDE", "部分": "#FCF8E3", "待定": "#FFFFFF"}
+    # 结果列灰度可辨: (文字标签, hatch, facecolor, edgecolor)
+    def _outcome_style(val):
+        v = str(val)
+        if "部分" in v: return ("//", "#F2F1EC")
+        if any(k in v for k in ("驳回", "不支持", "不予支持", "不成立", "负")): return ("..", "#E4E4E4")
+        return ("", "#F6F6F3")  # 支持/成立 → 极浅底无纹样
+    y = TBL_TOP + HDR_H
+    cell_boxes, text_boxes = [], []
     for ri, row in enumerate(rows):
-        ry = TBL_TOP + HDR_H + ri * ROW_H
-        ax.add_patch(Rectangle((X0, ry), X1 - X0, ROW_H, facecolor="#FAFAF8" if ri % 2 else "#FFFFFF",
-                               edgecolor="#D4D2CA", lw=0.4, zorder=0))
+        rh = row_h_list[ri]
+        ax.add_patch(Rectangle((X0, y), X1 - X0, rh, facecolor="#FFFFFF", edgecolor="none", zorder=0))
         # 焦点列
-        itl = wrap_text_mm(row["issue"], COL_FIRST_W - 4.0, MAIN_PT - 0.5, meas)
-        ax.text(X0 + COL_FIRST_W / 2, ry + ROW_H / 2, "\n".join(itl[:3]),
-                ha="center", va="center", fontsize=MAIN_PT - 0.5, color="#1F1F1F",
-                fontweight="bold", zorder=4, linespacing=1.1)
-        # 各列内容
+        itl = _lines(row["issue"], COL_FIRST_W - 4.0)
+        ax.text(X0 + COL_FIRST_W / 2, y + rh / 2, "\n".join(itl[:4]), ha="center", va="center",
+                fontsize=MAIN_PT2 + 0.3, color="#1F1F1F", fontweight="bold", zorder=4, linespacing=1.1)
         for ci, cn in enumerate(cols):
-            cell_val = row["cells"].get(cn, "")
-            if not cell_val:
-                continue
             cx = X0 + COL_FIRST_W + ci * COL_W
-            # outcome 列特殊着色
-            if cn == "结果":
-                fc = OUTCOME_FC.get(cell_val, "#FFFFFF")
-                ax.add_patch(Rectangle((cx + 0.5, ry + 0.5), COL_W - 1.0, ROW_H - 1.0,
-                                       facecolor=fc, edgecolor="none", zorder=1))
-            tl = wrap_text_mm(cell_val, COL_W - 3.0, MAIN_PT - 0.8, meas)
-            ax.text(cx + COL_W / 2, ry + ROW_H / 2, "\n".join(tl[:4]),
-                    ha="center", va="center", fontsize=MAIN_PT - 0.8, color="#2E2E2E",
-                    zorder=4, linespacing=1.08)
-    # 网格线
+            val = row["cells"].get(cn, "")
+            if cn == cols[-1] and val:
+                hatch, fc = _outcome_style(val)
+                ax.add_patch(Rectangle((cx + 0.6, y + 0.6), COL_W - 1.2, rh - 1.2,
+                                       facecolor=fc, edgecolor="#9A978C", lw=0.7, hatch=hatch, zorder=1))
+            tl = _lines(val, COL_W - 3.5)
+            if val:
+                ax.text(cx + COL_W / 2, y + rh / 2, "\n".join(tl[:4]), ha="center", va="center",
+                        fontsize=MAIN_PT2, color="#2E2E2E", zorder=4, linespacing=1.08)
+        cell_boxes.append((X0, y, X1 - X0, rh))
+        y += rh
+    # 网格线(细线,家族学术风)
     for ci in range(ncol):
         gx = X0 + COL_FIRST_W + ci * COL_W
-        ax.plot([gx, gx], [TBL_TOP, TBL_TOP + HDR_H + nrow * ROW_H], color="#D4D2CA", lw=0.4, zorder=1)
-    for ri in range(nrow + 1):
-        gy = TBL_TOP + HDR_H + ri * ROW_H
-        ax.plot([X0, X1], [gy, gy], color="#D4D2CA", lw=0.4, zorder=1)
-    # 外框
-    ax.add_patch(Rectangle((X0, TBL_TOP), X1 - X0, HDR_H + nrow * ROW_H,
-                           facecolor="none", edgecolor="#262626", lw=1.1, zorder=2))
-    node_texts, edge_texts = [], []
+        ax.plot([gx, gx], [TBL_TOP, TBL_TOP + HDR_H + body_h], color="#D4D2CA", lw=0.4, zorder=2)
+    yy = TBL_TOP + HDR_H
+    for rh in row_h_list:
+        ax.plot([X0, X1], [yy, yy], color="#D4D2CA", lw=0.4, zorder=2); yy += rh
+    ax.plot([X0, X1], [yy, yy], color="#262626", lw=1.0, zorder=2)         # 底线(三线表风)
+    ax.plot([X0, X1], [TBL_TOP + HDR_H, TBL_TOP + HDR_H], color="#262626", lw=1.0, zorder=2)  # 表头下粗线
+    ax.add_patch(Rectangle((X0, TBL_TOP), X1 - X0, HDR_H + body_h, facecolor="none",
+                           edgecolor="#8C8C8C", lw=0.6, zorder=2))          # 弱化外框
     meta = {"engine": "grid", "archetype": "issue-matrix",
             "canvas_mm": [round(W, 1), round(H_mm, 1)],
             "aspect_ratio": round(W / max(H_mm, 1e-6), 2),
             "box_overlaps": 0, "text_overflow": 0, "text_overlaps": 0,
             "edges_drawn": 0, "edge_crossings": 0, "dash_solid_crossings": 0,
             "dangling_endpoints": 0}
-    return fig, ax, node_texts, edge_texts, meta
+    return fig, ax, [], [], meta
 
 
 def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
