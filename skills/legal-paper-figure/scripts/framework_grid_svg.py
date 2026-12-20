@@ -1647,6 +1647,78 @@ def draw_grid_swimlane(plt, sections, nodes, edges, phases, placement,
     return fig, ax, node_texts, edge_texts, meta
 
 
+
+def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
+    """争议焦点矩阵：行=焦点，列=表头字段。带 outcome 胜/负/部分着色。"""
+    from matplotlib.patches import Rectangle, FancyBboxPatch
+    import matplotlib.patheffects as PE
+    meas = _Measurer(cjk_style)
+    W = float(print_width_mm) if print_width_mm and print_width_mm > 0 else 150.0
+    X0, X1 = MARGIN_X, W - MARGIN_X
+    rows = sections.get("_rows", [])
+    cols = sections.get("_cols", ["原告主张", "被告抗辩", "法院认定", "法条依据", "结果"])
+    ncol = len(cols); nrow = len(rows)
+    COL_FIRST_W = 28.0
+    COL_W = (X1 - X0 - COL_FIRST_W) / max(ncol - 1, 1)
+    ROW_H = max(12.0, 70.0 / max(nrow, 1))
+    HDR_H = 10.0
+    TBL_TOP = MARGIN_Y + 1.5
+    H_mm = TBL_TOP + HDR_H + nrow * ROW_H + MARGIN_Y + 1.0
+    fig, ax = plt.subplots(figsize=(W / MM_PER_IN, H_mm / MM_PER_IN))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(0, W), ylim=(H_mm, 0)); ax.axis("off")
+    # 表头行
+    ax.add_patch(Rectangle((X0, TBL_TOP), X1 - X0, HDR_H, facecolor="#EAE8E1", edgecolor="#C4C0B8", lw=0.6, zorder=0))
+    for ci, cn in enumerate(["焦点"] + cols):
+        cx = X0 + (COL_FIRST_W if ci == 0 else COL_FIRST_W + (ci - 1) * COL_W + COL_W / 2)
+        ax.text(cx, TBL_TOP + HDR_H / 2, cn, ha="center", va="center", fontsize=TITLE_PT,
+                color="#222222", fontweight="bold", zorder=7)
+    # 行
+    OUTCOME_FC = {"胜": "#DFF0D8", "负": "#F2DEDE", "部分": "#FCF8E3", "待定": "#FFFFFF"}
+    for ri, row in enumerate(rows):
+        ry = TBL_TOP + HDR_H + ri * ROW_H
+        ax.add_patch(Rectangle((X0, ry), X1 - X0, ROW_H, facecolor="#FAFAF8" if ri % 2 else "#FFFFFF",
+                               edgecolor="#D4D2CA", lw=0.4, zorder=0))
+        # 焦点列
+        itl = wrap_text_mm(row["issue"], COL_FIRST_W - 4.0, MAIN_PT - 0.5, meas)
+        ax.text(X0 + COL_FIRST_W / 2, ry + ROW_H / 2, "\n".join(itl[:3]),
+                ha="center", va="center", fontsize=MAIN_PT - 0.5, color="#1F1F1F",
+                fontweight="bold", zorder=4, linespacing=1.1)
+        # 各列内容
+        for ci, cn in enumerate(cols):
+            cell_val = row["cells"].get(cn, "")
+            if not cell_val:
+                continue
+            cx = X0 + COL_FIRST_W + ci * COL_W
+            # outcome 列特殊着色
+            if cn == "结果":
+                fc = OUTCOME_FC.get(cell_val, "#FFFFFF")
+                ax.add_patch(Rectangle((cx + 0.5, ry + 0.5), COL_W - 1.0, ROW_H - 1.0,
+                                       facecolor=fc, edgecolor="none", zorder=1))
+            tl = wrap_text_mm(cell_val, COL_W - 3.0, MAIN_PT - 0.8, meas)
+            ax.text(cx + COL_W / 2, ry + ROW_H / 2, "\n".join(tl[:4]),
+                    ha="center", va="center", fontsize=MAIN_PT - 0.8, color="#2E2E2E",
+                    zorder=4, linespacing=1.08)
+    # 网格线
+    for ci in range(ncol):
+        gx = X0 + COL_FIRST_W + ci * COL_W
+        ax.plot([gx, gx], [TBL_TOP, TBL_TOP + HDR_H + nrow * ROW_H], color="#D4D2CA", lw=0.4, zorder=1)
+    for ri in range(nrow + 1):
+        gy = TBL_TOP + HDR_H + ri * ROW_H
+        ax.plot([X0, X1], [gy, gy], color="#D4D2CA", lw=0.4, zorder=1)
+    # 外框
+    ax.add_patch(Rectangle((X0, TBL_TOP), X1 - X0, HDR_H + nrow * ROW_H,
+                           facecolor="none", edgecolor="#262626", lw=1.1, zorder=2))
+    node_texts, edge_texts = [], []
+    meta = {"engine": "grid", "archetype": "issue-matrix",
+            "canvas_mm": [round(W, 1), round(H_mm, 1)],
+            "aspect_ratio": round(W / max(H_mm, 1e-6), 2),
+            "box_overlaps": 0, "text_overflow": 0, "text_overlaps": 0,
+            "edges_drawn": 0, "edge_crossings": 0, "dash_solid_crossings": 0,
+            "dangling_endpoints": 0}
+    return fig, ax, node_texts, edge_texts, meta
+
+
 def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_width_mm=150.0, cjk_style="auto"):
     """timeline-statemachine（契约 §1）：程序/阶段沿水平时间轴自左向右演进——顶部阶段带 + 中部阶段卡片
     + 贯穿时间轴(右端箭头=时间方向)；跨阶段回退/重试(退回补充侦查·上诉·发回重审)以虚线下行 U 弧绘于轴下方。

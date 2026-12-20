@@ -123,13 +123,26 @@ def identifier(value):
 
 
 def parse(raw):
-    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane", "quadrant", "timeline"):
-        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance、swimlane、quadrant 或 timeline。")
+    if not isinstance(raw, dict) or raw.get("layout") not in ("layered", "governance", "swimlane", "quadrant", "timeline", "matrix"):
+        raise UserError("E_STRUCTURE", "layout 须指定 layered、governance、swimlane、quadrant、timeline 或 matrix。")
     if raw["layout"] == "quadrant":
         axes, cells, title = parse_quadrant(raw)
         source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
         description = label(raw["description"], 160) if "description" in raw else ""
         return "quadrant", {}, {}, [], title, source, description, axes, cells, set()
+    if raw["layout"] == "matrix":
+        cols = [str(c)[:12] for c in raw.get("columns", ["原告主张", "被告抗辩", "法院认定", "法条依据", "结果"])]
+        rows = []
+        for r in raw.get("rows", [])[:12]:
+            cells = {c: str(r.get("cells", {}).get(c, ""))[:44] for c in cols}
+            if r.get("outcome"):
+                cells.setdefault("结果", str(r["outcome"])[:12])
+            rows.append({"issue": str(r.get("issue", ""))[:20], "cells": cells,
+                         "source_span": r.get("source_span", [0, 0])})
+        title = label(raw.get("title") or "争议焦点矩阵", 64)
+        source = label(raw["source"], 120) if raw.get("source") else "【待补依据】"
+        description = label(raw["description"], 160) if "description" in raw else ""
+        return "matrix", {"_rows": rows, "_cols": cols}, {}, [], title, source, description, {}, {}, set()
     mode = raw["layout"]
     key = "layers" if mode in ("layered", "timeline") else "groups"
     extra = {"phases"} if mode == "swimlane" else set()
@@ -994,7 +1007,7 @@ def main():
         # —— 矢量路径仅在用户显式 --renderer d2|graphviz 时启用；auto/grid 走确定性网格引擎 ——
         want_vector = (mode in ("layered", "governance", "swimlane")
                        and getattr(args, "renderer", "auto") in ("d2", "graphviz"))
-        use_grid = (mode in ("layered", "governance", "swimlane", "quadrant", "timeline")
+        use_grid = (mode in ("layered", "governance", "swimlane", "quadrant", "timeline", "matrix")
                     and getattr(args, "renderer", "auto") in ("auto", "grid"))
         if want_vector:
             gv_nodes = nodes
@@ -1122,6 +1135,11 @@ def main():
                 "axes": {name: axes_spec[name]["label"] for name in ("x", "y")},
                 "cells": [{"id": cell_id, "label": cell_label, "items": cell_items}
                           for cell_id, cell_label, cell_items in quadrant_cells]}
+        elif mode == "matrix":
+            fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_matrix(
+                plt, mode, sections, nodes, edges, boundaries,
+                print_width_mm=args.print_width_mm, cjk_style=args.cjk_style)
+            quadrant_payload = {"columns": sections.get("_cols"), "rows": sections.get("_rows")}
         elif mode == "swimlane":
             if use_grid:
                 fig, ax, texts, edge_texts, graph_meta = FRAMEWORK_GRID.draw_grid_swimlane(
@@ -1268,7 +1286,10 @@ def main():
                     manifest["layout_feedback"] = layout_feedback
                 if quadrant_payload:
                     manifest["quadrant"] = quadrant_payload
-                    manifest["nodes"] = sum(len(cell["items"]) for cell in quadrant_payload["cells"])
+                    if "cells" in quadrant_payload:
+                        manifest["nodes"] = sum(len(cell["items"]) for cell in quadrant_payload["cells"])
+                    elif "rows" in quadrant_payload:
+                        manifest["nodes"] = len(quadrant_payload["rows"])
                 if phases:
                     manifest["phases"] = list(phases.values())
                     manifest["placements"] = {

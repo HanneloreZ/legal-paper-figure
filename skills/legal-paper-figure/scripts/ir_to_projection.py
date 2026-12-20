@@ -57,3 +57,16 @@ def to_relation_spec(g: IRGraph) -> Dict[str, Any]:
               "subordinate": bool(e.meta.get("subordinate", False))}
              for e in g.edges if e.src in ids and e.dst in ids]
     return {"spec": "RelationGraphSpec", "title": "法律关系图", "nodes": nodes, "edges": edges}
+
+
+def to_matrix_figure(g: IRGraph) -> Dict[str, Any]:
+    """L1 → 可直接渲染的 layout=matrix JSON（争议焦点矩阵）。"""
+    cols = ["原告主张", "被告抗辩", "法院认定", "法条依据", "结果"]
+    rows = []
+    for iss in [n for n in g.nodes if n.type == "issue"]:
+        c = iss.meta
+        rows.append({"issue": iss.label,
+                     "cells": {k: c.get(k, "") for k in ["原告主张", "被告抗辩", "法院认定", "法条依据"]},
+                     "outcome": c.get("outcome", "待定"), "source_span": iss.source_span})
+    return {"layout": "matrix", "title": "争议焦点矩阵", "columns": cols, "rows": rows,
+            "source": g.case.get("citation", "作者绘制")}
