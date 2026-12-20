@@ -1687,10 +1687,13 @@ def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_wid
                 color="#222222", fontweight="bold", zorder=7)
     # 结果列灰度可辨: (文字标签, hatch, facecolor, edgecolor)
     def _outcome_style(val):
+        # 灰度可辨: 以"文字标签为主、纹样为辅"; 纹样用疏斜线角度区分, 不用低密度点(复印会糊)
         v = str(val)
-        if "部分" in v: return ("//", "#F2F1EC")
-        if any(k in v for k in ("驳回", "不支持", "不予支持", "不成立", "负")): return ("..", "#E4E4E4")
-        return ("", "#F6F6F3")  # 支持/成立 → 极浅底无纹样
+        if any(k in v for k in ("驳回", "不支持", "不予支持", "不成立", "败")):
+            return ("\\\\\\", "#E7E7E7")
+        if "部分" in v:
+            return ("///", "#F3F2EE")
+        return ("", "#F7F7F4")  # 支持/成立 → 极浅底 + 实线边框
     y = TBL_TOP + HDR_H
     cell_boxes, text_boxes = [], []
     for ri, row in enumerate(rows):
@@ -1706,7 +1709,7 @@ def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_wid
             if cn == cols[-1] and val:
                 hatch, fc = _outcome_style(val)
                 ax.add_patch(Rectangle((cx + 0.6, y + 0.6), COL_W - 1.2, rh - 1.2,
-                                       facecolor=fc, edgecolor="#9A978C", lw=0.7, hatch=hatch, zorder=1))
+                                       facecolor=fc, edgecolor="#5A5A5A", lw=0.95, hatch=hatch, zorder=1))
             tl = _lines(val, COL_W - 3.5)
             if val:
                 ax.text(cx + COL_W / 2, y + rh / 2, "\n".join(tl[:4]), ha="center", va="center",
