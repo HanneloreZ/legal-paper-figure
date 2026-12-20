@@ -1,0 +1,38 @@
+{
+  "doc_type": "judgment",
+  "role": "lawyer",
+  "title": "民间借贷一审判决书 · 事实时间轴",
+  "case": {
+    "case_no": "(2024)沪0115民初12345号",
+    "court": "上海市浦东新区人民法院",
+    "type": "民间借贷纠纷",
+    "level": "一审",
+    "judgment_date": "2024-11-15",
+    "citation": "作者整理自公开判决"
+  },
+  "source_text": "原告张三与被告李四、王五(保证人)民间借贷纠纷一案,本院于2024-08-01受理。经审理查明: 2023-06-01李四向张三借款100000元,约定年利率12%,借期一年; 2023-06-01王五签订保证合同,保证期间自2024-01-01起算。2023-12-01李四未依约支付利息5000元。2024-06-01借款到期,本金未归还,违约金3000元。2024-07-15张三电话催收。2024-08-01张三提起诉讼。本院认为, 李四应归还本金100000元、利息5000元、违约金3000元,合计110000元; 王五承担连带保证责任。",
+  "nodes": [
+    {"id": "p_zhang", "type": "party", "label": "张三(原告)", "kind": "出借人", "source_span": [0, 12]},
+    {"id": "p_li", "type": "party", "label": "李四(被告)", "kind": "借款人", "source_span": [14, 24]},
+    {"id": "p_wang", "type": "party", "label": "王五(保证人)", "kind": "保证人", "source_span": [25, 32], "meta": {"guarantee_period_start": "2024-01-01", "principal_due_date": "2024-06-01"}},
+    {"id": "ev_loan", "type": "event", "label": "借款 10 万元 · 年利率 12%", "section": "借款成立", "source_span": [65, 105], "meta": {"date": "2023-06-01"}},
+    {"id": "ev_int", "type": "event", "label": "未付利息 5000 元", "section": "违约发生", "source_span": [120, 145], "meta": {"date": "2023-12-01"}},
+    {"id": "ev_due", "type": "event", "label": "借款到期 · 违约金 3000", "section": "违约发生", "source_span": [148, 180], "meta": {"date": "2024-06-01"}},
+    {"id": "ev_demand", "type": "event", "label": "电话催收", "section": "诉讼准备", "source_span": [183, 200], "meta": {"date": "2024-07-15"}},
+    {"id": "ev_sue", "type": "event", "label": "起诉", "section": "诉讼启动", "source_span": [202, 215], "meta": {"date": "2024-08-01"}},
+    {"id": "cl_pay", "type": "claim", "label": "返还借款本息违约金", "section": "诉讼请求", "source_span": [0, 0], "status": "inferred", "meta": {"principal": 100000, "interest": 5000, "penalty": 3000, "interest_rate": 12.0}},
+    {"id": "ct_verdict", "type": "court", "label": "判决归还本息+违约金", "section": "裁判结果", "source_span": [220, 255], "meta": {"amount_total": 110000}},
+    {"id": "n_minjufa", "type": "norm", "label": "民法典 675-676 借款合同", "section": "法律依据", "source_span": [0, 0], "kind": "法条"},
+    {"id": "n_zfbz", "type": "norm", "label": "民法典 686-687 保证合同", "section": "法律依据", "source_span": [0, 0], "kind": "法条"},
+    {"id": "is_guar", "type": "issue", "label": "保证期间起算是否合法", "section": "争议焦点", "source_span": [25, 32], "meta": {"原告主张": "自2024-01-01起算", "被告抗辩": "约定不明应从到期日起", "法院认定": "保证期间约定早于主债务到期", "法条依据": "民法典 692", "outcome": "支持原告"}}
+  ],
+  "edges": [
+    {"src": "ev_loan", "dst": "cl_pay", "rel": "引起", "source_span": [65, 105]},
+    {"src": "cl_pay", "dst": "ct_verdict", "rel": "支持", "source_span": [220, 255]},
+    {"src": "n_minjufa", "dst": "cl_pay", "rel": "依据", "source_span": [0, 0]},
+    {"src": "n_zfbz", "dst": "p_wang", "rel": "适用", "source_span": [0, 0]},
+    {"src": "p_wang", "dst": "p_li", "rel": "担保", "source_span": [25, 32], "meta": {"subordinate": true, "role": "连带责任"}},
+    {"src": "p_zhang", "dst": "cl_pay", "rel": "主张", "source_span": [0, 12]},
+    {"src": "is_guar", "dst": "cl_pay", "rel": "针对", "source_span": [25, 32]}
+  ]
+}
