@@ -282,6 +282,24 @@
         25,
         32
       ]
+    },
+    {
+      "src": "p_zhang",
+      "dst": "p_li",
+      "rel": "借贷债权",
+      "source_span": [
+        65,
+        105
+      ]
+    },
+    {
+      "src": "p_zhang",
+      "dst": "p_wang",
+      "rel": "保证请求",
+      "source_span": [
+        25,
+        32
+      ]
     }
   ]
 }
