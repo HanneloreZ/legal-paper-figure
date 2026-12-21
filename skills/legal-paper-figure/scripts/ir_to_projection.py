@@ -83,7 +83,6 @@ _ROLE_SECTION = {
 
 def to_relation_projection(g: IRGraph) -> Dict[str, Any]:
     """[DRAFT/M2] L1→关系图投影。当前临时借 layout=governance 渲染，但关系三角(债权↔债务↔担保)在泳道引擎会产生悬空/重叠，未达门禁；需接专用 RelationGraphSpec 布局渲染器(见 PM spec §4 L2)。勿作成品交付。"""
-    """
     by_party = {n.id: n for n in g.nodes if n.type == "party"}
     if not by_party:
         return {"layout": "governance", "title": "法律关系图", "source": "作者绘制",
