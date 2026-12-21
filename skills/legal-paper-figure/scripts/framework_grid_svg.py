@@ -1695,6 +1695,7 @@ def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_wid
             return ("///", "#F3F2EE")
         return ("", "#F7F7F4")  # 支持/成立 → 极浅底 + 实线边框
     y = TBL_TOP + HDR_H
+    ink_cells = []
     cell_boxes, text_boxes = [], []
     for ri, row in enumerate(rows):
         rh = row_h_list[ri]
@@ -1706,6 +1707,9 @@ def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_wid
         for ci, cn in enumerate(cols):
             cx = X0 + COL_FIRST_W + ci * COL_W
             val = row["cells"].get(cn, "")
+            if str(val).strip():
+                ink_cells.append({"id": f"r{ri}c{ci}", "rect_mm": [round(cx,2), round(y,2), round(COL_W,2), round(rh,2)],
+                                  "label": str(val)[:6]})
             if cn == cols[-1] and val:
                 hatch, fc = _outcome_style(val)
                 ax.add_patch(Rectangle((cx + 0.6, y + 0.6), COL_W - 1.2, rh - 1.2,
@@ -1732,7 +1736,9 @@ def draw_grid_matrix(plt, mode, sections, nodes, edges, boundaries=(), print_wid
             "aspect_ratio": round(W / max(H_mm, 1e-6), 2),
             "box_overlaps": 0, "text_overflow": 0, "text_overlaps": 0,
             "edges_drawn": 0, "edge_crossings": 0, "dash_solid_crossings": 0,
-            "dangling_endpoints": 0}
+            "dangling_endpoints": 0,
+            "ink_cells": ink_cells,
+            "canvas_origin_mm": [0.0, 0.0]}
     return fig, ax, [], [], meta
 
 

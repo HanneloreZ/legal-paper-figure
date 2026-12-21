@@ -1252,6 +1252,23 @@ def main():
                 export(fig, destination, "framework", png=not args.svg_only, dpi=args.dpi,
                        watermark="草稿 · 未定稿" if is_draft(title, source) else None)
                 text_audit(fig, destination, "framework", args.svg_text_mode)
+                # 视觉门禁·像素回读（防"几何过、像素空"假绿）
+                _ink = (graph_meta or {}).get("ink_cells")
+                if _ink and (destination / "framework.png").exists():
+                    try:
+                        import visual_gate as _vg
+                        _vgissues = _vg.audit_png(str(destination / "framework.png"), graph_meta,
+                                                  dpi=args.dpi, canvas_mm_w=args.print_width_mm or 150.0)
+                        if layout_feedback is None:
+                            layout_feedback = {"clean": True, "advice": []}
+                        layout_feedback["visual_gate"] = _vgissues
+                        if any(i.get("severity") == "error" for i in _vgissues):
+                            layout_feedback["clean"] = False
+                            layout_feedback.setdefault("advice", []).append(
+                                _vgissues[0]["message"])
+                    except Exception as _e:
+                        layout_feedback = layout_feedback or {}
+                        layout_feedback["visual_gate"] = [{"rule": "VIS_GATE_ERR", "message": str(_e)[:120]}]
                 self_check_info = (self_check_preview(fig, destination, args.self_check_mm,
                                                       max(args.dpi, 300))
                                    if args.self_check_mm else None)
