@@ -168,7 +168,7 @@ def wrap_text_mm(text, max_w_mm, pt, meas):
         lines.append(line)
     # 仍超宽的行按“语义友好”硬断：不劈断法律复合词，优先在行政区/机构后缀后断行，再取最宽不溢出
     COMPOUNDS = ("人大常委会", "人民代表大会", "常务委员会", "常委会", "全国人大", "浦东新区",
-                 "人民政府", "市政府", "省政府", "法院", "检察院", "公安局", "代表")
+                 "人民政府", "市政府", "省政府", "法院", "检察院", "公安局", "代表", "过半数", "专门委员会")
     SUFFIX = "区省市场部会院局厅州县"
 
     def _bad_cut(seg, c):
@@ -1766,8 +1766,18 @@ def draw_grid_timeline(plt, mode, sections, nodes, edges, boundaries=(), print_w
     max_lab = max(_flab, default=2)
     eff = (max_lab + 1) // 2 if max_lab >= 4 else max_lab   # ≥4字自动折两行→有效半宽
     gap_min = eff * 2.2 + 5.0
-    NODE_W = min(col_w * 0.62, max(16.0, (X1 - X0 - (ncol - 1) * gap_min) / max(ncol, 1)))
-    NODE_H = 15.0
+    # 宽度预算 v2(Gemini 图1差评反推): 边标签留缝后, 剩余宽度全部给节点框(上限 0.84*col_w)
+    NODE_W = min(col_w * 0.88, max(16.0, (X1 - X0 - (ncol - 1) * gap_min) / max(ncol, 1)))
+    # 节点文案自适应高度: 按最长节点折行数抬升 NODE_H(原固定 15mm → 30字标签折14行溢出60mm)
+    meas0 = _Measurer(cjk_style)
+    line_h0 = MAIN_PT * LINE_FACTOR * 25.4 / 72.0
+    max_lines0 = 1
+    for _n, _v in nodes.items():
+        for _ln in wrap_text_mm(_v[1], max(NODE_W - 2 * TEXT_PAD_X, 8.0), MAIN_PT, meas0):
+            max_lines0 += 0
+        _cnt = len(wrap_text_mm(_v[1], max(NODE_W - 2 * TEXT_PAD_X, 8.0), MAIN_PT, meas0))
+        max_lines0 = max(max_lines0, _cnt)
+    NODE_H = min(max(15.0, max_lines0 * line_h0 + 6.0), 46.0)
     vgap = 6.0
     pos, col_cx = {}, {}
     for ci, sid in enumerate(sec_ids):
